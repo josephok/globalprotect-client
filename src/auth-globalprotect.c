@@ -234,6 +234,7 @@ static int challenge_cb(struct openconnect_info *vpninfo, char *prompt, char *in
 	struct login_context *ctx = cb_data;
 	struct oc_auth_form *form = ctx->form;
 	struct oc_form_opt *opt = form->opts, *opt2 = form->opts->next;
+	int was_challenge = form->auth_id && !strcmp(form->auth_id, "_challenge");
 
 	/* Replace prompt, inputStr, and password prompt;
 	 * clear password field, and make user field hidden.
@@ -252,9 +253,12 @@ static int challenge_cb(struct openconnect_info *vpninfo, char *prompt, char *in
 	 *
 	 * Currently using the heuristic that if the password field in
 	 * the preceding form wasn't treated as a token field, treat this
-	 * as a token field.
+	 * as a token field. A repeated challenge means the token was
+	 * rejected, so keep generating tokens rather than prompting for
+	 * (and possibly sending the password as) a token.
 	 */
-	if (!can_gen_tokencode(vpninfo, form, opt2) && opt2->type == OC_FORM_OPT_PASSWORD)
+	if (!can_gen_tokencode(vpninfo, form, opt2) &&
+	    (opt2->type == OC_FORM_OPT_PASSWORD || was_challenge))
 		opt2->type = OC_FORM_OPT_TOKEN;
 	else
 		opt2->type = OC_FORM_OPT_PASSWORD;
@@ -643,7 +647,7 @@ out:
  */
 static int gpst_login(struct openconnect_info *vpninfo, int portal, struct login_context *ctx)
 {
-	int result, blind_retry = 0;
+	int result, blind_retry = 0, tries_before, token_resubmit, token_retried = 0;
 	struct oc_text_buf *request_body = buf_alloc();
 	char *xml_buf = NULL, *orig_path;
 
@@ -696,12 +700,16 @@ static int gpst_login(struct openconnect_info *vpninfo, int portal, struct login
 
 	replay_form:
 		/* generate token code if specified */
+		tries_before = vpninfo->token_tries;
 		result = do_gen_tokencode(vpninfo, ctx->form);
 		if (result) {
 			vpn_progress(vpninfo, PRG_ERR, _("Failed to generate OTP tokencode; disabling token\n"));
 			vpninfo->token_bypassed = 1;
 			goto out;
 		}
+		/* Did we answer a challenge form with a generated token? */
+		token_resubmit = vpninfo->token_tries != tries_before &&
+				 !strcmp(ctx->form->auth_id, "_challenge");
 
 		/* submit gateway login (ssl-vpn/login.esp) or portal config (global-protect/getconfig.esp) request */
 		buf_truncate(request_body);
@@ -750,6 +758,26 @@ static int gpst_login(struct openconnect_info *vpninfo, int portal, struct login
 			if (!ctx->username)
 				ctx->username = strdup(ctx->form->opts->_value);
 			if (result == -EAGAIN) {
+				/* Challenged again after a generated token: it was rejected (e.g. the
+				 * code was already used). Wait for the next TOTP window and retry once
+				 * with a fresh code, then give up to avoid locking the account. */
+				if (token_resubmit) {
+					if (token_retried++) {
+						vpn_progress(vpninfo, PRG_ERR,
+							     _("Token code rejected by server; not retrying\n"));
+						result = -EACCES;
+						goto out;
+					}
+					vpn_progress(vpninfo, PRG_INFO,
+						     _("Token code rejected by server; retrying in 30 seconds\n"));
+					poll_cmd_fd(vpninfo, 30);
+					if (vpninfo->got_cancel_cmd) {
+						result = -EINTR;
+						goto out;
+					}
+					vpninfo->token_tries = 0;
+					vpninfo->token_time = 0;
+				}
 				/* New form is already populated from the challenge */
 				goto got_form;
 			} else if (portal && result == 0) {
