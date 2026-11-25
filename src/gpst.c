@@ -1080,9 +1080,6 @@ out:
 
 int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 {
-	if (check_auth_expiration(vpninfo, timeout))
-		return -EACCES;
-
 	int ret;
 	int work_done = 0;
 	uint16_t ethertype;

@@ -207,6 +207,8 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 					vpninfo->dtls_times.last_rx = time(NULL);
 			}
 		}
+		if (check_auth_expiration(vpninfo, &timeout))
+			return -EACCES;
 
 		if (vpninfo->dtls_state > DTLS_DISABLED) {
 			ret = esp_mainloop(vpninfo, &timeout, udp_r);
