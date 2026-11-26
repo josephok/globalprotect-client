@@ -154,3 +154,10 @@ executable('gp',
   include_directories : include_directories('src', 'src/json'),
   dependencies : deps,
   install : true)
+
+configure_file(
+  input : 'man/gp.8.in',
+  output : 'gp.8',
+  configuration : {'DEFAULT_VPNCSCRIPT' : get_option('vpnc_script')},
+  install : true,
+  install_dir : get_option('mandir') / 'man8')

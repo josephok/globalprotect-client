@@ -35,6 +35,7 @@ cp src/json/LICENSE LICENSE.json-parser
 %license LICENSE.json-parser
 %doc README.md
 %{_bindir}/gp
+%{_mandir}/man8/gp.8*
 
 %changelog
 * Thu Nov 12 2026 Joseph Wu <wuyonggao@gmail.com> - @VERSION@-1

@@ -31,6 +31,7 @@ meson setup "$WORK/build" "$ROOT" --prefix=/usr \
     -Dpkcs11=enabled -Dstoken=disabled -Dyubikey=disabled -Dvhost=enabled >/dev/null
 meson compile -C "$WORK/build"
 DESTDIR="$PKG" meson install -C "$WORK/build" --no-rebuild --strip
+gzip -9n "$PKG/usr/share/man/man8/gp.8"
 
 install -d "$PKG/usr/share/doc/$NAME"
 install -m 644 "$ROOT/README.md" "$PKG/usr/share/doc/$NAME/README.md"
