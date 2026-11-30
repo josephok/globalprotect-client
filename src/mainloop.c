@@ -26,6 +26,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -381,8 +382,20 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 			tcp_r = FD_ISSET(vpninfo->ssl_fd, &rfds);
 	}
 
-	if (vpninfo->quit_reason)
+	if (vpninfo->quit_reason) {
+		/* Drain duplicate signals (e.g. repeated SIGTERM from systemd)
+		 * so the logout request isn't aborted immediately. */
+		if (vpninfo->cmd_fd >= 0) {
+			struct pollfd pfd = { .fd = vpninfo->cmd_fd, .events = POLLIN };
+			char c;
+
+			while (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN) &&
+			       read(vpninfo->cmd_fd, &c, 1) == 1)
+				;
+		}
+		vpninfo->got_cancel_cmd = 0;
 		gpst_bye(vpninfo, vpninfo->quit_reason);
+	}
 
 	if (tun_is_up(vpninfo))
 		os_shutdown_tun(vpninfo);

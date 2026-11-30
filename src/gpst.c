@@ -652,7 +652,6 @@ static int gpst_get_config(struct openconnect_info *vpninfo)
 	vpninfo->urlpath = orig_path;
 
 	/* parse getconfig result */
-	vpn_progress(vpninfo, PRG_TRACE, _("getconfig.esp response: %s\n"), xml_buf ? xml_buf : "(null)");
 	if (result >= 0)
 		result = gpst_xml_or_error(vpninfo, xml_buf, gpst_parse_config_xml, NULL, NULL);
 	if (result) {
