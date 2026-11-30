@@ -12,4 +12,4 @@
  * Lesser General Public License for more details.
  */
 
-const char openconnect_version_str[] = "0.1.0";
+const char openconnect_version_str[] = "0.2.0";

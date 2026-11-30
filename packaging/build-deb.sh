@@ -6,6 +6,13 @@
 # Set DEB_DEPENDS to override the automatically computed Depends field.
 set -eu
 
+# Reproducible builds: clamp file mtimes to the last commit time unless the
+# caller already provides SOURCE_DATE_EPOCH.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH=$(git -C "$(dirname "$0")" log -1 --format=%ct 2>/dev/null || date +%s)
+fi
+export SOURCE_DATE_EPOCH
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 NAME=globalprotect-client
 VERSION=$(sed -n "s/^[[:space:]]*version *: *'\([^']*\)'.*/\1/p" "$ROOT/meson.build" | head -n1)
