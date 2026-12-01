@@ -1083,6 +1083,7 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 	int work_done = 0;
 	uint16_t ethertype;
 	uint32_t one, zero, magic;
+	int esp_just_up = 0;
 
 	/* Starting the HTTPS tunnel kills ESP, so we avoid starting
 	 * it if the ESP tunnel is connected or connecting.
@@ -1105,6 +1106,9 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 		 * immediately after ESP tunnel is established. HIP was already
 		 * submitted during initial connection; reschedule from now. */
 		vpninfo->last_trojan = time(NULL);
+		/* Report work done so the mainloop sets up the delayed tun
+		 * device now instead of sleeping for up to a second first. */
+		esp_just_up = 1;
 		/* fall through */
 	case DTLS_ESTABLISHED:
 		/* Rekey or check-and-resubmit HIP if needed */
@@ -1112,7 +1116,7 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 			goto do_rekey;
 		else if (trojan_check_deadline(vpninfo, timeout) && vpninfo->csd_wrapper)
 			goto do_recheck_hip;
-		return 0;
+		return esp_just_up;
 	case DTLS_SECRET:
 	case DTLS_SLEEPING:
 		/* Allow 5 seconds after configuration for ESP to start.
