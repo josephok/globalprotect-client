@@ -196,6 +196,9 @@ struct oc_text_buf {
 #define RECONNECT_INTERVAL_MIN	10
 #define RECONNECT_INTERVAL_MAX	100
 
+/* Seconds to wait for the logout request before giving up */
+#define LOGOUT_TIMEOUT		5
+
 #define HTTP_NO_FLAGS		0
 #define HTTP_REDIRECT		1
 #define HTTP_REDIRECT_TO_GET	2
@@ -480,6 +483,9 @@ struct openconnect_info {
 	 * polling on it while we're busy shovelling packets. */
 	int need_poll_cmd_fd;
 	int cmd_fd_internal;
+
+	/* Seconds to wait for connect/handshake/read; 0 means no limit */
+	int io_timeout;
 
 	int cmd_fd;
 	int cmd_fd_write;

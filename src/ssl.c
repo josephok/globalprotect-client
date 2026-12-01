@@ -79,7 +79,8 @@ static int cancellable_connect(struct openconnect_info *vpninfo, int sockfd,
 	socklen_t peerlen = sizeof(peer);
 	fd_set wr_set, rd_set, ex_set;
 	int maxfd = sockfd;
-	int err;
+	int err, sel;
+	struct timeval tv;
 
 	if (set_sock_nonblock(sockfd))
 		goto sockerr;
@@ -98,12 +99,17 @@ static int cancellable_connect(struct openconnect_info *vpninfo, int sockfd,
 		FD_ZERO(&ex_set);
 		FD_SET(sockfd, &wr_set);
 		cmd_fd_set(vpninfo, &rd_set, &maxfd);
-		while (select(maxfd + 1, &rd_set, &wr_set, &ex_set, NULL) < 0) {
+		tv.tv_sec = vpninfo->io_timeout;
+		tv.tv_usec = 0;
+		while ((sel = select(maxfd + 1, &rd_set, &wr_set, &ex_set,
+				     vpninfo->io_timeout ? &tv : NULL)) < 0) {
 			if (errno != EINTR) {
 				vpn_perror(vpninfo, _("Failed select() for socket connect"));
 				return -EIO;
 			}
 		}
+		if (!sel && vpninfo->io_timeout)
+			return -ETIMEDOUT;
 
 		if (is_cancel_pending(vpninfo, &rd_set)) {
 			vpn_progress(vpninfo, PRG_ERR, _("Socket connect cancelled\n"));

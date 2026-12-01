@@ -27,6 +27,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -394,7 +395,15 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 				;
 		}
 		vpninfo->got_cancel_cmd = 0;
+		/* Block all signals while logout to avoid interruptions. */
+		sigset_t newset, oldset;
+		sigfillset(&newset);
+		sigprocmask(SIG_BLOCK, &newset, &oldset);
+		/* Don't hang forever if the server is unreachable */
+		vpninfo->io_timeout = LOGOUT_TIMEOUT;
 		gpst_bye(vpninfo, vpninfo->quit_reason);
+		vpninfo->io_timeout = 0;
+		sigprocmask(SIG_SETMASK, &oldset, NULL);
 	}
 
 	if (tun_is_up(vpninfo))

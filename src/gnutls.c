@@ -217,7 +217,8 @@ static int _openconnect_gnutls_read(gnutls_session_t ses, int fd, struct opencon
 
 static int openconnect_gnutls_read(struct openconnect_info *vpninfo, char *buf, size_t len)
 {
-	return _openconnect_gnutls_read(vpninfo->https_sess, vpninfo->ssl_fd, vpninfo, buf, len, 0);
+	return _openconnect_gnutls_read(vpninfo->https_sess, vpninfo->ssl_fd, vpninfo, buf, len,
+				       vpninfo->io_timeout * 1000);
 }
 
 int openconnect_dtls_read(struct openconnect_info *vpninfo, void *buf, size_t len, unsigned ms)
@@ -2299,9 +2300,13 @@ int openconnect_open_https(struct openconnect_info *vpninfo)
 	vpn_progress(vpninfo, PRG_INFO, _("SSL negotiation with %s\n"),
 		     vpninfo->hostname);
 
+	if (vpninfo->io_timeout)
+		gnutls_handshake_set_timeout(vpninfo->https_sess,
+					     vpninfo->io_timeout * 1000);
 #ifdef GNUTLS_DEFAULT_HANDSHAKE_TIMEOUT
-	gnutls_handshake_set_timeout(vpninfo->https_sess,
-				     GNUTLS_DEFAULT_HANDSHAKE_TIMEOUT);
+	else
+		gnutls_handshake_set_timeout(vpninfo->https_sess,
+					     GNUTLS_DEFAULT_HANDSHAKE_TIMEOUT);
 #endif
 	err = cstp_handshake(vpninfo, 1);
 	if (err)
