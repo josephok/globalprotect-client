@@ -808,6 +808,37 @@ int udp_connect(struct openconnect_info *vpninfo)
 	if (!getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, &l))
 		vpn_progress(vpninfo, PRG_DEBUG, "UDP SO_SNDBUF: %d\n", sndbuf);
 
+#ifdef __linux__
+	vpninfo->udp_gro = vpninfo->udp_gso = 0;
+	{
+		int zero = 0, one = 1;
+
+		/* Setting a zero segment size just probes for GSO support */
+		if (!setsockopt(fd, SOL_UDP, UDP_SEGMENT, &zero, sizeof(zero)))
+			vpninfo->udp_gso = 1;
+		else
+			vpn_progress(vpninfo, PRG_DEBUG,
+				     "UDP_SEGMENT (GSO) not available: %s\n", strerror(errno));
+		if (!setsockopt(fd, SOL_UDP, UDP_GRO, &one, sizeof(one))) {
+			if (!vpninfo->gro_buf)
+				vpninfo->gro_buf = malloc(UDP_GRO_BUF_SIZE);
+			if (vpninfo->gro_buf) {
+				vpninfo->udp_gro = 1;
+			} else {
+				vpn_progress(vpninfo, PRG_ERR,
+					     "Failed to allocate GRO buffer; disabling GRO\n");
+				setsockopt(fd, SOL_UDP, UDP_GRO, &zero, sizeof(zero));
+			}
+		} else {
+			vpn_progress(vpninfo, PRG_DEBUG,
+				     "UDP_GRO not available: %s\n", strerror(errno));
+		}
+		vpn_progress(vpninfo, PRG_DEBUG, "UDP GSO: %s, GRO: %s\n",
+			     vpninfo->udp_gso ? "on" : "off",
+			     vpninfo->udp_gro ? "on" : "off");
+	}
+#endif
+
 	if (vpninfo->dtls_local_port) {
 		union {
 			struct sockaddr_in in;

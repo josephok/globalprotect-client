@@ -199,6 +199,22 @@ struct oc_text_buf {
 /* Seconds to wait for the logout request before giving up */
 #define LOGOUT_TIMEOUT		5
 
+#ifdef __linux__
+#ifndef SOL_UDP
+#define SOL_UDP			17
+#endif
+#ifndef UDP_SEGMENT
+#define UDP_SEGMENT		103
+#endif
+#ifndef UDP_GRO
+#define UDP_GRO			104
+#endif
+/* Kernel limits for a single GSO/GRO datagram */
+#define UDP_GSO_MAX_SEGS	64
+#define UDP_GSO_MAX_BYTES	65000
+#define UDP_GRO_BUF_SIZE	65536
+#endif
+
 #define HTTP_NO_FLAGS		0
 #define HTTP_REDIRECT		1
 #define HTTP_REDIRECT_TO_GET	2
@@ -477,6 +493,9 @@ struct openconnect_info {
 	int dtls_tos_current;
 	int dtls_pass_tos;
 	int dtls_tos_proto, dtls_tos_optname;
+
+	int udp_gro, udp_gso;	/* Enabled on the current ESP UDP socket */
+	unsigned char *gro_buf;	/* Receive buffer for GRO-coalesced datagrams */
 
 	/* An optimisation for the case where our own code is the only
 	 * thing that *could* write to the cmd_fd, to avoid constantly
