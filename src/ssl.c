@@ -808,6 +808,15 @@ int udp_connect(struct openconnect_info *vpninfo)
 	if (!getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, &l))
 		vpn_progress(vpninfo, PRG_DEBUG, "UDP SO_SNDBUF: %d\n", sndbuf);
 
+	int rcvbuf = vpninfo->udp_rcvbuf;
+
+	if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (void *)&rcvbuf, sizeof(rcvbuf)) < 0)
+		vpn_perror(vpninfo, "Set UDP socket receive buffer");
+
+	l = sizeof(rcvbuf);
+	if (!getsockopt(fd, SOL_SOCKET, SO_RCVBUF, (void *)&rcvbuf, &l))
+		vpn_progress(vpninfo, PRG_DEBUG, "UDP SO_RCVBUF: %d\n", rcvbuf);
+
 	if (vpninfo->dtls_local_port) {
 		union {
 			struct sockaddr_in in;

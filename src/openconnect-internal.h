@@ -199,6 +199,9 @@ struct oc_text_buf {
 /* Seconds to wait for the logout request before giving up */
 #define LOGOUT_TIMEOUT		5
 
+/* Default SO_RCVBUF for the ESP UDP socket (4 MiB) */
+#define DEFAULT_UDP_RCVBUF	4194304
+
 #define HTTP_NO_FLAGS		0
 #define HTTP_REDIRECT		1
 #define HTTP_REDIRECT_TO_GET	2
@@ -506,6 +509,7 @@ struct openconnect_info {
 	struct sockaddr *dtls_addr;
 
 	int dtls_local_port;
+	int udp_rcvbuf;		/* SO_RCVBUF for the ESP UDP socket */
 
 	int is_dyndns; /* Attempt to redo DNS lookup on each CSTP reconnect */
 	char *useragent;

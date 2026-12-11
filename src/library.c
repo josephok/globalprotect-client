@@ -137,6 +137,7 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	init_pkt_queue(&vpninfo->incoming_queue);
 	init_pkt_queue(&vpninfo->outgoing_queue);
 	init_pkt_queue(&vpninfo->tcp_control_queue);
+	vpninfo->udp_rcvbuf = DEFAULT_UDP_RCVBUF;
 	vpninfo->max_qlen = 32;	  /* >=16 will enable vhost-net on Linux */
 	vpninfo->peer_addr = NULL;
 	vpninfo->dtls_addr = NULL;

@@ -45,6 +45,7 @@ gp \- Command-line client for Palo Alto Networks GlobalProtect VPN
 .OP \-\-cafile file
 .OP \-\-disable\-ipv6
 .OP \-\-dtls\-local\-port port
+.OP \-\-udp\-rcvbuf bytes
 .OP \-\-dump\-http\-traffic
 .OP \-\-no\-system\-trust
 .OP \-\-pfs
@@ -440,6 +441,16 @@ Do not advertise IPv6 capability to server
 Use
 .I PORT
 as the local port for ESP datagrams
+.TP
+.B \-\-udp\-rcvbuf=BYTES
+Set the receive buffer size (\fBSO_RCVBUF\fR) of the ESP UDP socket to
+.I BYTES\fR,
+regardless of the system default. The default is 4194304 (4 MiB). The kernel
+caps the value at
+.BR net.core.rmem_max ,
+so that sysctl may need raising for large values to take effect.
+The effective size is shown with
+.BR \-vv .
 .TP
 .B \-\-dump\-http\-traffic
 Enable verbose output of all HTTP requests and the bodies of all responses
