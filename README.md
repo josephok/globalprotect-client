@@ -72,8 +72,7 @@ sudo ninja -C build uninstall
 
 - A **vpnc-compatible routing script** (default `/etc/vpnc/vpnc-script`, set at build time via
   `-Dvpnc_script` or at run time with `--script`). Without it, `gp` cannot configure routes/DNS.
-  The script is available from the `vpnc-scripts` package or
-  <https://gitlab.com/openconnect/vpnc-scripts>.
+  The script is available from the `vpnc-scripts` package or you can install <https://github.com/josephok/vpn-slice>.
 - Root privileges (or `CAP_NET_ADMIN`) to create the tunnel device.
 
 ## Usage
