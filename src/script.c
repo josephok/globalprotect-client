@@ -32,6 +32,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Add a variable known not to exist yet, avoiding the O(n) lookup in
+ * script_setenv(); used for the per-route variables, which number in the
+ * thousands and are unique within one prepare_script_env() run. */
+static int script_addenv(struct openconnect_info *vpninfo,
+			 const char *opt, const char *val, int trunc)
+{
+	struct oc_vpn_option *p = malloc(sizeof(*p));
+
+	if (!p)
+		return -ENOMEM;
+	p->next = vpninfo->script_env;
+	p->option = strdup(opt);
+	p->value = val ? (trunc ? strndup(val, trunc) : strdup(val)) : NULL;
+	vpninfo->script_env = p;
+	return 0;
+}
+
+static int script_addenv_int(struct openconnect_info *vpninfo, const char *opt, int value)
+{
+	char buf[16];
+
+	sprintf(buf, "%d", value);
+	return script_addenv(vpninfo, opt, buf, 0);
+}
+
 int script_setenv(struct openconnect_info *vpninfo,
 		  const char *opt, const char *val, int trunc, int append)
 {
@@ -56,14 +81,7 @@ int script_setenv(struct openconnect_info *vpninfo,
 		}
 	}
 
-	p = malloc(sizeof(*p));
-	if (!p)
-		return -ENOMEM;
-	p->next = vpninfo->script_env;
-	p->option = strdup(opt);
-	p->value = val ? (trunc ? strndup(val, trunc) : strdup(val)) : NULL;
-	vpninfo->script_env = p;
-	return 0;
+	return script_addenv(vpninfo, opt, val, trunc);
 }
 
 int script_setenv_int(struct openconnect_info *vpninfo, const char *opt, int value)
@@ -134,17 +152,17 @@ static int process_split_xxclude(struct openconnect_info *vpninfo,
 	if (strchr(route, ':')) {
 		snprintf(envname, 79, "CISCO_IPV6_SPLIT_%sC_%d_ADDR", in_ex,
 			 *v6_incs);
-		script_setenv(vpninfo, envname, route, slash ? slash - route : 0, 0);
+		script_addenv(vpninfo, envname, route, slash ? slash - route : 0);
 
 		/* Accept IPv6 netmask in several forms */
 		snprintf(envname, 79, "CISCO_IPV6_SPLIT_%sC_%d_MASKLEN", in_ex,
 			 *v6_incs);
 		if (!slash) {
 			/* no mask (same as /128) */
-			script_setenv_int(vpninfo, envname, 128);
+			script_addenv_int(vpninfo, envname, 128);
 		} else if ((masklen = strtol(slash+1, &endp, 10))<=128 && (*endp=='\0' || isspace(*endp))) {
 			/* mask is /N */
-			script_setenv_int(vpninfo, envname, masklen);
+			script_addenv_int(vpninfo, envname, masklen);
 		} else {
 			/* mask is /dead:beef:: */
 			struct in6_addr a;
@@ -158,7 +176,7 @@ static int process_split_xxclude(struct openconnect_info *vpninfo,
 				else if (a.s6_addr[ii] != 0)
 					goto bad;
 			}
-			script_setenv_int(vpninfo, envname, masklen);
+			script_addenv_int(vpninfo, envname, masklen);
 		}
 		(*v6_incs)++;
 		return 0;
@@ -218,13 +236,13 @@ static int process_split_xxclude(struct openconnect_info *vpninfo,
 	}
 
 	snprintf(envname, 79, "CISCO_SPLIT_%sC_%d_ADDR", in_ex, *v4_incs);
-	script_setenv(vpninfo, envname, inet_ntop(AF_INET, &net_addr, abuf, sizeof(abuf)), 0, 0);
+	script_addenv(vpninfo, envname, inet_ntop(AF_INET, &net_addr, abuf, sizeof(abuf)), 0);
 
 	snprintf(envname, 79, "CISCO_SPLIT_%sC_%d_MASK", in_ex, *v4_incs);
-	script_setenv(vpninfo, envname, inet_ntop(AF_INET, &mask_addr, abuf, sizeof(abuf)), 0, 0);
+	script_addenv(vpninfo, envname, inet_ntop(AF_INET, &mask_addr, abuf, sizeof(abuf)), 0);
 
 	snprintf(envname, 79, "CISCO_SPLIT_%sC_%d_MASKLEN", in_ex, *v4_incs);
-	script_setenv_int(vpninfo, envname, masklen);
+	script_addenv_int(vpninfo, envname, masklen);
 
 	(*v4_incs)++;
 	return 0;
