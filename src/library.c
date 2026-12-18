@@ -1062,6 +1062,7 @@ int openconnect_setup_tun_device(struct openconnect_info *vpninfo,
 	STRDUP(vpninfo->vpnc_script, vpnc_script);
 	STRDUP(vpninfo->ifname, ifname);
 
+	script_config_tun(vpninfo, "pre-init");
 	prepare_script_env(vpninfo);
 
 	/* XX: vpninfo->ifname will only be non-NULL here if set by the -i option,
@@ -1071,12 +1072,9 @@ int openconnect_setup_tun_device(struct openconnect_info *vpninfo,
 	if (legacy_ifname != vpninfo->ifname)
 		free(legacy_ifname);
 
-	script_config_tun(vpninfo, "pre-init");
-
 	tun_fd = os_setup_tun(vpninfo);
 	if (tun_fd < 0)
 		return tun_fd;
-
 
 	/* XX: os_setup_tun has set (or even changed) ifname */
 	legacy_ifname = openconnect_utf8_to_legacy(vpninfo, vpninfo->ifname);
