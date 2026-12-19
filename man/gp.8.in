@@ -50,6 +50,8 @@ gp \- Command-line client for Palo Alto Networks GlobalProtect VPN
 .OP \-\-no\-system\-trust
 .OP \-\-pfs
 .OP \-\-no\-dtls
+.OP \-\-no\-pre\-init
+.OP \-\-no\-split\-excludes
 .OP \-\-no\-http\-keepalive
 .OP \-\-no\-external\-auth
 .OP \-\-allow\-insecure\-crypto
@@ -464,6 +466,19 @@ in the TLS channel the connection will fail.
 .TP
 .B \-\-no\-dtls
 Disable ESP (use the TLS tunnel only)
+.TP
+.B \-\-no\-pre\-init
+Do not run the script with reason
+.BR pre\-init ,
+which is otherwise run before the tunnel device is created.
+.TP
+.B \-\-no\-split\-excludes
+Do not pass the split-exclude routes to the script, i.e. do not set the
+.BR CISCO_SPLIT_EXC *
+and
+.BR CISCO_IPV6_SPLIT_EXC *
+environment variables. This avoids the cost of building them when the
+server sends a very large number of routes and the script does not use them.
 .TP
 .B \-\-no\-http\-keepalive
 Disable ALL re\-use of HTTP sessions and cause a new connection to be

@@ -131,6 +131,8 @@ enum {
 	OPT_KEY_PASSWORD_FROM_FSID,
 	OPT_NO_CERT_CHECK,
 	OPT_NO_DTLS,
+	OPT_NO_PRE_INIT,
+	OPT_NO_SPLIT_EXCLUDES,
 	OPT_NO_EXTERNAL_AUTH,
 	OPT_NO_HTTP_KEEPALIVE,
 	OPT_NO_SYSTEM_TRUST,
@@ -198,6 +200,8 @@ static const struct option long_options[] = {
 	OPTION("cafile", 1, OPT_CAFILE),
 	OPTION("config", 1, OPT_CONFIGFILE),
 	OPTION("no-dtls", 0, OPT_NO_DTLS),
+	OPTION("no-pre-init", 0, OPT_NO_PRE_INIT),
+	OPTION("no-split-excludes", 0, OPT_NO_SPLIT_EXCLUDES),
 	OPTION("authenticate", 0, OPT_AUTHENTICATE),
 	OPTION("cookieonly", 0, OPT_COOKIEONLY),
 	OPTION("printcookie", 0, OPT_PRINTCOOKIE),
@@ -686,6 +690,8 @@ static void usage(void)
 	printf("      --force-dpd=INTERVAL        %s\n", _("Set Dead Peer Detection interval (in seconds)"));
 	printf("      --pfs                       %s\n", _("Require perfect forward secrecy"));
 	printf("      --no-dtls                   %s\n", _("Disable ESP (use the TLS tunnel only)"));
+	printf("      --no-pre-init               %s\n", _("Don't run the script with reason 'pre-init'"));
+	printf("      --no-split-excludes         %s\n", _("Don't pass split-exclude routes to the script"));
 	printf("  -Q, --queue-len=LEN             %s\n", _("Set packet queue limit to LEN pkts"));
 
 	printf("\n%s:\n", _("Local system information"));
@@ -1473,6 +1479,12 @@ int main(int argc, char *argv[])
 			break;
 		case OPT_NO_DTLS:
 			openconnect_disable_dtls(vpninfo);
+			break;
+		case OPT_NO_PRE_INIT:
+			vpninfo->no_pre_init = 1;
+			break;
+		case OPT_NO_SPLIT_EXCLUDES:
+			vpninfo->no_split_excludes = 1;
 			break;
 		case OPT_COOKIEONLY:
 			cookieonly = 1;

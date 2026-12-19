@@ -509,6 +509,8 @@ struct openconnect_info {
 	struct sockaddr *dtls_addr;
 
 	int dtls_local_port;
+	int no_pre_init;	/* --no-pre-init */
+	int no_split_excludes;	/* --no-split-excludes */
 	int udp_rcvbuf;		/* SO_RCVBUF for the ESP UDP socket */
 
 	int is_dyndns; /* Attempt to redo DNS lookup on each CSTP reconnect */

@@ -450,7 +450,7 @@ void prepare_script_env(struct openconnect_info *vpninfo)
 			script_setenv_int(vpninfo, "CISCO_IPV6_SPLIT_INC", nr_v6_split_includes);
 	}
 
-	if (vpninfo->ip_info.split_excludes) {
+	if (vpninfo->ip_info.split_excludes && !vpninfo->no_split_excludes) {
 		struct oc_split_include *this = vpninfo->ip_info.split_excludes;
 		int nr_split_excludes = 0;
 		int nr_v6_split_excludes = 0;

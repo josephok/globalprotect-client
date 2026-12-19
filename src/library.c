@@ -1062,7 +1062,8 @@ int openconnect_setup_tun_device(struct openconnect_info *vpninfo,
 	STRDUP(vpninfo->vpnc_script, vpnc_script);
 	STRDUP(vpninfo->ifname, ifname);
 
-	script_config_tun(vpninfo, "pre-init");
+	if (!vpninfo->no_pre_init)
+		script_config_tun(vpninfo, "pre-init");
 	prepare_script_env(vpninfo);
 
 	/* XX: vpninfo->ifname will only be non-NULL here if set by the -i option,
