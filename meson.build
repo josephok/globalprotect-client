@@ -1,5 +1,5 @@
 project('globalprotect-client', 'c',
-  version : '0.3.0',
+  version : '0.4.0',
   license : 'LGPL-2.1-only',
   meson_version : '>=1.1',
   default_options : ['c_std=gnu17', 'warning_level=1', 'b_pie=true', 'buildtype=debugoptimized'])
