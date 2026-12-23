@@ -105,7 +105,6 @@ configure_file(output : 'config.h', configuration : conf)
 sources = files(
   'src/auth-common.c',
   'src/auth-globalprotect.c',
-  'src/auth-html.c',
   'src/compat.c',
   'src/digest.c',
   'src/esp-seqno.c',
@@ -116,7 +115,6 @@ sources = files(
   'src/http-auth.c',
   'src/http.c',
   'src/json/json.c',
-  'src/jsondump.c',
   'src/library.c',
   'src/main.c',
   'src/mainloop.c',

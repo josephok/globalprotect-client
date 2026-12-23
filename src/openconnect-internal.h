@@ -840,19 +840,6 @@ char *openconnect_bin2base64(const char *prefix, const uint8_t *data, unsigned l
 
 int calculate_mtu(struct openconnect_info *vpninfo, int is_udp, int unpadded_overhead, int padded_overhead, int block_size);
 
-/* auth-html.c */
-xmlNodePtr htmlnode_next(xmlNodePtr top, xmlNodePtr node);
-xmlNodePtr htmlnode_dive(xmlNodePtr top, xmlNodePtr node);
-xmlNodePtr find_form_node(xmlDocPtr doc);
-int parse_input_node(struct openconnect_info *vpninfo, struct oc_auth_form *form,
-		     xmlNodePtr node, const char *submit_button,
-		     int (*can_gen_tokencode)(struct openconnect_info *vpninfo, struct oc_auth_form *form, struct oc_form_opt *opt));
-int parse_select_node(struct openconnect_info *vpninfo, struct oc_auth_form *form,
-		      xmlNodePtr node);
-struct oc_auth_form *parse_form_node(struct openconnect_info *vpninfo,
-				     xmlNodePtr node, const char *submit_button,
-				     int (*can_gen_tokencode)(struct openconnect_info *vpninfo, struct oc_auth_form *form, struct oc_form_opt *opt));
-
 /* ppp.c */
 struct oc_ppp;
 int check_http_status(const char *buf, int len);
@@ -1073,9 +1060,6 @@ int gen_authorization_hdr(struct openconnect_info *vpninfo, int proxy,
 			  struct oc_text_buf *buf);
 /* digest.c */
 int digest_authorization(struct openconnect_info *vpninfo, int proxy, struct http_auth_state *auth_state, struct oc_text_buf *buf);
-
-/* jsondump.c */
-void dump_json(struct openconnect_info *vpninfo, int lvl, json_value *value);
 
 /* library.c */
 void nuke_opt_values(struct oc_form_opt *opt);
