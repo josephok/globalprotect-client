@@ -975,7 +975,7 @@ static int run_hip_script(struct openconnect_info *vpninfo)
 		if (set_csd_user(vpninfo) < 0)
 			exit(1);
 
-		hip_argv[i++] = openconnect_utf8_to_legacy(vpninfo, vpninfo->csd_wrapper);
+		hip_argv[i++] = vpninfo->csd_wrapper;
 		hip_argv[i++] = "--cookie";
 		hip_argv[i++] = vpninfo->cookie;
 		if (vpninfo->ip_info.addr) {

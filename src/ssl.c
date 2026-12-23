@@ -517,7 +517,7 @@ int __attribute__ ((format(printf, 4, 5)))
 int openconnect_passphrase_from_fsid(struct openconnect_info *vpninfo)
 {
 	struct statvfs buf;
-	char *sslkey = openconnect_utf8_to_legacy(vpninfo, vpninfo->certinfo[0].key);
+	char *sslkey = vpninfo->certinfo[0].key;
 	int err = 0;
 
 	if (statvfs(sslkey, &buf)) {
@@ -527,14 +527,12 @@ int openconnect_passphrase_from_fsid(struct openconnect_info *vpninfo)
 	} else if (asprintf(&vpninfo->certinfo[0].password, "%lx", buf.f_fsid) == -1)
 		err = -ENOMEM;
 
-	if (sslkey != vpninfo->certinfo[0].key)
-		free(sslkey);
 	return err;
 }
 #elif defined(HAVE_STATFS)
 int openconnect_passphrase_from_fsid(struct openconnect_info *vpninfo)
 {
-	char *sslkey = openconnect_utf8_to_legacy(vpninfo, vpninfo->certinfo[0].key);
+	char *sslkey = vpninfo->certinfo[0].key;
 	struct statfs buf;
 	unsigned *fsid = (unsigned *)&buf.f_fsid;
 	unsigned long long fsid64;
@@ -551,9 +549,6 @@ int openconnect_passphrase_from_fsid(struct openconnect_info *vpninfo)
 		if (asprintf(&vpninfo->certinfo[0].password, "%llx", fsid64) == -1)
 			err = -ENOMEM;
 	}
-
-	if (sslkey != vpninfo->certinfo[0].key)
-		free(sslkey);
 
 	return err;
 }
@@ -648,14 +643,7 @@ void poll_cmd_fd(struct openconnect_info *vpninfo, int timeout)
 
 int openconnect_open_utf8(struct openconnect_info *vpninfo, const char *fname, int mode)
 {
-	char *legacy_fname = openconnect_utf8_to_legacy(vpninfo, fname);
-	int fd;
-
-	fd = open(legacy_fname, mode, 0644);
-	if (legacy_fname != fname)
-		free(legacy_fname);
-
-	return fd;
+	return open(fname, mode, 0644);
 }
 
 FILE *openconnect_fopen_utf8(struct openconnect_info *vpninfo, const char *fname,

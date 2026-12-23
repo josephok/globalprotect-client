@@ -71,9 +71,8 @@
 
 
 static int ifreq_set_ifname(struct openconnect_info *vpninfo, struct ifreq *ifr,
-			    char *ifname_utf8)
+			    char *ifname)
 {
-	char *ifname = openconnect_utf8_to_legacy(vpninfo, ifname_utf8);
 	int ret = 0;
 
 	if (strlen(ifname) >= sizeof(ifr->ifr_name)) {
@@ -84,9 +83,6 @@ static int ifreq_set_ifname(struct openconnect_info *vpninfo, struct ifreq *ifr,
 	} else {
 		memcpy(ifr->ifr_name, ifname, strlen(ifname));
 	}
-
-	if (ifname != ifname_utf8)
-		free(ifname);
 
 	return ret;
 }

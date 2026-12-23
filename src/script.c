@@ -287,7 +287,7 @@ unsigned char unhex(const char *data)
 
 static void set_banner(struct openconnect_info *vpninfo)
 {
-	char *banner, *legacy_banner, *q;
+	char *banner, *q;
 	const char *p;
 
 	if (!vpninfo->banner || !(banner = malloc(strlen(vpninfo->banner)+1))) {
@@ -306,10 +306,7 @@ static void set_banner(struct openconnect_info *vpninfo)
 			*(q++) = *(p++);
 	}
 	*q = 0;
-	legacy_banner = openconnect_utf8_to_legacy(vpninfo, banner);
-	script_setenv(vpninfo, "CISCO_BANNER", legacy_banner, 0, 0);
-	if (legacy_banner != banner)
-		free(legacy_banner);
+	script_setenv(vpninfo, "CISCO_BANNER", banner, 0, 0);
 
 	free(banner);
 }
@@ -521,7 +518,7 @@ int script_config_tun(struct openconnect_info *vpninfo, const char *reason)
 		if (setpgid(0, 0) < 0)
 			perror(_("setpgid"));
 
-		char *script = openconnect_utf8_to_legacy(vpninfo, vpninfo->vpnc_script);
+		const char *script = vpninfo->vpnc_script;
 
 		apply_script_env(vpninfo->script_env);
 

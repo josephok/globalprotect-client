@@ -81,7 +81,6 @@ foreach f : [
     ['localtime_r', 'HAVE_LOCALTIME_R', 'time.h'],
     ['explicit_bzero', 'HAVE_EXPLICIT_BZERO', 'string.h'],
     ['posix_spawn', 'HAVE_POSIX_SPAWN', 'spawn.h'],
-    ['nl_langinfo', 'HAVE_NL_LANGINFO', 'langinfo.h'],
     ['fdevname_r', 'HAVE_FDEVNAME_R', 'stdlib.h'],
   ]
   if cc.has_function(f[0], prefix : '#define _GNU_SOURCE\n#include <@0@>'.format(f[2]))
@@ -101,15 +100,6 @@ if cc.has_header_symbol('netinet/in.h', 'IPV6_PATHMTU', prefix : '#define _GNU_S
   conf.set('HAVE_IPV6_PATHMTU', 1)
 endif
 
-if cc.has_header('iconv.h') and cc.has_header('langinfo.h')
-  conf.set('HAVE_ICONV', 1)
-  conf.set('ICONV_CONST', '')
-  iconv = dependency('iconv', required : false)
-  if iconv.found()
-    deps += iconv
-  endif
-endif
-
 configure_file(output : 'config.h', configuration : conf)
 
 sources = files(
@@ -125,7 +115,6 @@ sources = files(
   'src/gpst.c',
   'src/http-auth.c',
   'src/http.c',
-  'src/iconv.c',
   'src/json/json.c',
   'src/jsondump.c',
   'src/library.c',

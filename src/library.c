@@ -48,9 +48,6 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 						 void *privdata)
 {
 	struct openconnect_info *vpninfo = calloc(1, sizeof(*vpninfo));
-#ifdef HAVE_ICONV
-	char *charset = nl_langinfo(CODESET);
-#endif
 	char hostname[256] = {'\0'};
 
 	if (!vpninfo)
@@ -58,10 +55,6 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 
 	/* Simple initialisations of member variables, no resources acquired!
 	 * The calloc() call initializes integer variables to 0. */
-#ifdef HAVE_ICONV
-	vpninfo->ic_utf8_to_legacy = (iconv_t)-1;
-	vpninfo->ic_legacy_to_utf8 = (iconv_t)-1;
-#endif
 	vpninfo->redirect_url = NULL;
 	vpninfo->platname = NULL;
 	vpninfo->csd_token = NULL;
@@ -156,13 +149,7 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	vpninfo->cbdata = privdata ? : vpninfo;
 
 	if (gethostname(hostname, sizeof(hostname)) == 0 && hostname[0]) {
-		char *localname;
-
-		localname = openconnect_legacy_to_utf8(vpninfo, hostname);
-		if (localname == hostname)
-			vpninfo->localname = strdup(hostname);
-		else
-			vpninfo->localname = localname;
+		vpninfo->localname = strdup(hostname);
 	} else {
 		vpninfo->localname = strdup("localhost");
 	}
@@ -181,14 +168,6 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 #endif
 
 	/* Initialisations of member variables that acquire resources. */
-#ifdef HAVE_ICONV
-	if (charset && strcmp(charset, "UTF-8")) {
-		if ((vpninfo->ic_utf8_to_legacy = iconv_open(charset, "UTF-8")) == (iconv_t)-1)
-			goto err;
-		if ((vpninfo->ic_legacy_to_utf8 = iconv_open("UTF-8", charset)) == (iconv_t)-1)
-			goto err;
-	}
-#endif
 	if (!(vpninfo->useragent = openconnect_create_useragent(useragent)))
 		goto err;
 	openconnect_set_reported_os(vpninfo, NULL);
@@ -464,13 +443,6 @@ void openconnect_vpninfo_free(struct openconnect_info *vpninfo)
 	free(vpninfo->sso_error_cookie);
 	free(vpninfo->sso_token_cookie);
 
-#ifdef HAVE_ICONV
-	if (vpninfo->ic_utf8_to_legacy != (iconv_t)-1)
-		iconv_close(vpninfo->ic_utf8_to_legacy);
-
-	if (vpninfo->ic_legacy_to_utf8 != (iconv_t)-1)
-		iconv_close(vpninfo->ic_legacy_to_utf8);
-#endif
 	free(vpninfo->peer_addr);
 	free(vpninfo->ip_info.gateway_addr);
 	free_optlist(vpninfo->script_env);
@@ -1054,7 +1026,6 @@ int openconnect_setup_tun_device(struct openconnect_info *vpninfo,
 				 const char *vpnc_script, const char *ifname)
 {
 	intptr_t tun_fd;
-	char *legacy_ifname;
 
 	UTF8CHECK(vpnc_script);
 	UTF8CHECK(ifname);
@@ -1068,20 +1039,14 @@ int openconnect_setup_tun_device(struct openconnect_info *vpninfo,
 
 	/* XX: vpninfo->ifname will only be non-NULL here if set by the -i option,
 	   which only works on some platforms (see os_setup_tun implementations) */
-	legacy_ifname = vpninfo->ifname ? openconnect_utf8_to_legacy(vpninfo, vpninfo->ifname) : NULL;
-	script_setenv(vpninfo, "TUNDEV", legacy_ifname, 0, 0);
-	if (legacy_ifname != vpninfo->ifname)
-		free(legacy_ifname);
+	script_setenv(vpninfo, "TUNDEV", vpninfo->ifname, 0, 0);
 
 	tun_fd = os_setup_tun(vpninfo);
 	if (tun_fd < 0)
 		return tun_fd;
 
 	/* XX: os_setup_tun has set (or even changed) ifname */
-	legacy_ifname = openconnect_utf8_to_legacy(vpninfo, vpninfo->ifname);
-	script_setenv(vpninfo, "TUNDEV", legacy_ifname, 0, 0);
-	if (legacy_ifname != vpninfo->ifname)
-		free(legacy_ifname);
+	script_setenv(vpninfo, "TUNDEV", vpninfo->ifname, 0, 0);
 
 	script_config_tun(vpninfo, "connect");
 

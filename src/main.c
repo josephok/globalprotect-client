@@ -32,7 +32,6 @@
 #include <unistd.h>
 #include <inttypes.h>
 #include <sys/types.h>
-#include <locale.h>
 #ifdef HAVE_STRINGS_H
 #include <strings.h>
 #endif
@@ -50,12 +49,6 @@
 #include <string.h>
 #include <errno.h>
 #include <time.h>
-
-#ifdef HAVE_NL_LANGINFO
-#include <langinfo.h>
-
-static const char *legacy_charset;
-#endif
 
 static void __attribute__ ((format(printf, 3, 4)))
     write_progress(void *_vpninfo, int level, const char *fmt, ...);
@@ -244,149 +237,6 @@ static void oc_gnutls_log_func(int level, const char *str)
 	fputs(str, stderr);
 }
 
-#if   defined(HAVE_ICONV)
-#include <iconv.h>
-
-static int is_ascii(char *str)
-{
-	while (str && *str) {
-		if ((unsigned char)*str > 0x7f)
-			return 0;
-		str++;
-	}
-
-	return 1;
-}
-
-static int __attribute__ ((format(printf, 2, 0)))
-    vfprintf_utf8(FILE *f, const char *fmt, va_list args)
-{
-	char *utf8_str;
-	iconv_t ic;
-	int ret;
-	char outbuf[80];
-	ICONV_CONST char *ic_in;
-	char *ic_out;
-	size_t insize, outsize;
-
-	if (!legacy_charset)
-		return vfprintf(f, fmt, args);
-
-	ret = vasprintf(&utf8_str, fmt, args);
-	if (ret < 0)
-		return -1;
-
-	if (is_ascii(utf8_str))
-		return fwrite(utf8_str, 1, strlen(utf8_str), f);
-
-	ic = iconv_open(legacy_charset, "UTF-8");
-	if (ic == (iconv_t) -1) {
-		/* Better than nothing... */
-		ret = fprintf(f, "%s", utf8_str);
-		free(utf8_str);
-		return ret;
-	}
-
-	ic_in = utf8_str;
-	insize = strlen(utf8_str);
-	ret = 0;
-
-	while (insize) {
-		ic_out = outbuf;
-		outsize = sizeof(outbuf) - 1;
-
-		if (iconv(ic, &ic_in, &insize, &ic_out, &outsize) == (size_t)-1) {
-			if (errno == EILSEQ) {
-				do {
-					ic_in++;
-					insize--;
-				} while (insize && (ic_in[0] & 0xc0) == 0x80);
-				ic_out[0] = '?';
-				outsize--;
-			} else if (errno != E2BIG)
-				break;
-		}
-		ret += fwrite(outbuf, 1, sizeof(outbuf) - 1 - outsize, f);
-	}
-
-	iconv_close(ic);
-
-	return ret;
-}
-
-static int __attribute__ ((format(printf, 2, 3)))
-    fprintf_utf8(FILE *f, const char *fmt, ...)
-{
-	va_list args;
-	int ret;
-
-	va_start(args, fmt);
-	ret = vfprintf_utf8(f, fmt, args);
-	va_end(args);
-
-	return ret;
-}
-
-static char *convert_to_utf8(char *legacy, int free_it)
-{
-	char *utf8_str;
-	iconv_t ic;
-	ICONV_CONST char *ic_in;
-	char *ic_out;
-	size_t insize, outsize;
-
-	if (!legacy_charset || is_ascii(legacy))
-		return legacy;
-
-	ic = iconv_open("UTF-8", legacy_charset);
-	if (ic == (iconv_t) -1)
-		return legacy;
-
-	insize = strlen(legacy) + 1;
-	ic_in = legacy;
-
-	outsize = insize;
-	ic_out = utf8_str = malloc(outsize);
-	if (!utf8_str) {
-	enomem:
-		iconv_close(ic);
-		return legacy;
-	}
-
-	while (insize) {
-		if (iconv(ic, &ic_in, &insize, &ic_out, &outsize) == (size_t)-1) {
-			if (errno == E2BIG) {
-				int outlen = ic_out - utf8_str;
-				realloc_inplace(utf8_str, outlen + 10);
-				if (!utf8_str)
-					goto enomem;
-				ic_out = utf8_str + outlen;
-				outsize = 10;
-			} else {
-				/* Should never happen */
-				perror("iconv");
-				free(utf8_str);
-				goto enomem;
-			}
-		}
-	}
-
-	iconv_close(ic);
-	if (free_it)
-		free(legacy);
-	return utf8_str;
-}
-
-#define fprintf fprintf_utf8
-#define vfprintf vfprintf_utf8
-#define convert_arg_to_utf8(av, l) convert_to_utf8((l), 0)
-#define is_arg_utf8(a) (!legacy_charset || is_ascii(a))
-#else
-#define convert_to_utf8(l,f) (l)
-#define convert_arg_to_utf8(av, l) (l)
-#define is_arg_utf8(a) (1)
-#endif
-
 static void print_build_opts(void)
 {
 	const char comma[] = ", ", *sep = comma + 1;
@@ -464,7 +314,7 @@ static void read_stdin(char **string, int hidden, int allow_fail)
 	if (c)
 		*c = 0;
 
-	*string = convert_to_utf8(buf, 1);
+	*string = buf;
 }
 
 static void handle_signal(int sig)
@@ -741,34 +591,19 @@ static char *xstrdup(const char *arg)
  * 1. We only care about it transiently and it can be lost entirely
  *    (e.g. vpninfo->reconnect_timeout = atoi(config_arg);
  * 2. We need to keep it, but it's a static string and will never be freed
- *    so when it's part of argv[] we can use it in place (unless it needs
- *    converting to UTF-8), but when it comes from a file we have to strdup()
- *    because otherwise it'll be overwritten.
+ *    so when it's part of argv[] we can use it in place, but when it comes
+ *    from a file we have to strdup() because otherwise it'll be overwritten.
  *    For this we use the keep_config_arg() macro below.
  * 3. It may be freed during normal operation, so we have to use strdup()
- *    or convert_arg_to_utf8() even when it's an option from argv[].
+ *    even when it's an option from argv[].
  *    (e.g. vpninfo->certinfo[0].password).
  *    For this we use the dup_config_arg() macro below.
  */
 
 #define keep_config_arg() \
-	(config_file ? xstrdup(config_arg) : convert_arg_to_utf8(argv, config_arg))
+	(config_file ? xstrdup(config_arg) : config_arg)
 
-#define dup_config_arg() __dup_config_arg(argv, config_arg)
-
-static inline char *__dup_config_arg(char **argv, char *config_arg)
-{
-	char *res;
-
-	if (config_file || is_arg_utf8(config_arg))
-		return xstrdup(config_arg);
-
-	res = convert_arg_to_utf8(argv, config_arg);
-	/* Force a copy, even if conversion failed */
-	if (res == config_arg)
-		res = xstrdup(res);
-	return res;
-}
+#define dup_config_arg() xstrdup(config_arg)
 
 static int next_option(int argc, char **argv, char **config_arg)
 {
@@ -1317,32 +1152,10 @@ int main(int argc, char *argv[])
 	int reconnect_timeout = 300;
 	int ret;
 	int verbose = PRG_INFO;
-#ifdef HAVE_NL_LANGINFO
-	char *charset;
-#endif
 	struct sigaction sa;
-
-
-	if (!setlocale(LC_ALL, ""))
-		fprintf(stderr,
-			_("WARNING: Cannot set locale: %s\n"), strerror(errno));
 
 	if (argc > 2 && !strcmp(argv[1], "--autocomplete"))
 		return autocomplete(argc, argv);
-
-#ifdef HAVE_NL_LANGINFO
-	charset = nl_langinfo(CODESET);
-	if (charset && strcmp(charset, "UTF-8"))
-		legacy_charset = strdup(charset);
-
-#ifndef HAVE_ICONV
-	if (legacy_charset)
-		fprintf(stderr,
-			_("WARNING: This version of OpenConnect was built without iconv\n"
-			  "         support but you appear to be using the legacy character\n"
-			  "         set \"%s\". Expect strangeness.\n"), legacy_charset);
-#endif /* !HAVE_ICONV */
-#endif /* HAVE_NL_LANGINFO */
 
 	/* Some systems have a crypto policy which completely prevents legacy
 	 * protocols from being used, which is entirely pointless and will just drive

@@ -204,12 +204,8 @@ typedef enum {
 	OC_TOKEN_MODE_YUBIOATH,
 } oc_token_mode_t;
 
-/* All strings are UTF-8. If operating in a legacy environment where
-   nl_langinfo(CODESET) returns anything other than UTF-8, or on Windows,
-   the library will take appropriate steps to convert back to the legacy
-   character set (or UTF-16) for file handling and wherever else it is
-   appropriate to do so. Library functions may (but probably don't yet)
-   return -EILSEQ if passed invalid UTF-8 strings. */
+/* All strings are UTF-8 and are used as-is, with no locale conversion.
+   Library functions may return -EILSEQ if passed invalid UTF-8 strings. */
 
 /* Unlike previous versions of openconnect, no functions will take ownership
    of the provided strings. */

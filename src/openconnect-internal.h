@@ -36,11 +36,6 @@
 #include <gnutls/x509.h>
 #include <gnutls/crypto.h>
 
-#ifdef HAVE_ICONV
-#include <langinfo.h>
-#include <iconv.h>
-#endif
-
 #ifdef HAVE_LIBSTOKEN
 #include <stoken.h>
 #endif
@@ -264,10 +259,6 @@ struct pkt_q {
 };
 
 struct openconnect_info {
-#ifdef HAVE_ICONV
-	iconv_t ic_legacy_to_utf8;
-	iconv_t ic_utf8_to_legacy;
-#endif
 	char *redirect_url;
 	int redirect_type;
 
@@ -814,15 +805,6 @@ static inline int tun_is_up(struct openconnect_info *vpninfo)
 /****************************************************************************/
 int load_certificate(struct openconnect_info *, struct cert_info *, int flags);
 void unload_certificate(struct cert_info *, int final);
-
-/* iconv.c */
-#ifdef HAVE_ICONV
-char *openconnect_utf8_to_legacy(struct openconnect_info *vpninfo, const char *utf8);
-char *openconnect_legacy_to_utf8(struct openconnect_info *vpninfo, const char *legacy);
-#else
-#define openconnect_utf8_to_legacy(v, str) ((char *)str)
-#define openconnect_legacy_to_utf8(v, str) ((char *)str)
-#endif
 
 /* script.c */
 unsigned char unhex(const char *data);
