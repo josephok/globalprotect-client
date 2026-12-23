@@ -24,7 +24,7 @@ cp src/json/LICENSE LICENSE.json-parser
 
 %build
 %meson -Dvpnc_script=/etc/vpnc/vpnc-script \
-       -Dpkcs11=enabled -Dstoken=disabled -Dyubikey=disabled -Dvhost=enabled
+       -Dpkcs11=enabled -Dstoken=disabled -Dyubikey=disabled
 %meson_build
 
 %install

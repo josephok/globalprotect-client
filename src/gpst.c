@@ -287,7 +287,7 @@ int gpst_xml_or_error(struct openconnect_info *vpninfo, char *response,
 		}
 
 		/* is it <challenge><user>user.name</user><inputstr>...</inputstr><respmsg>...</respmsg></challenge> */
-	        else if (xmlnode_is_named(xml_node, "challenge")) {
+		else if (xmlnode_is_named(xml_node, "challenge")) {
 			for (xml_node=xml_node->children; xml_node; xml_node=xml_node->next) {
 				xmlnode_get_val(xml_node, "inputstr", &inputStr);
 				xmlnode_get_val(xml_node, "respmsg", &prompt);

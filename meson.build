@@ -57,8 +57,8 @@ if host == 'linux'
   conf.set('HAVE_EPOLL', 1)
   conf.set_quoted('IF_TUN_HDR', 'linux/if_tun.h')
   conf.set('ENDIAN_HDR', '<endian.h>')
-  if not get_option('vhost').disabled() and cc.has_header('linux/vhost.h') and cc.has_header('linux/virtio_net.h')
-    conf.set('HAVE_VHOST', 1)
+  if cc.has_header('linux/virtio_net.h') and cc.has_header_symbol('linux/if_tun.h', 'IFF_VNET_HDR') and cc.has_header_symbol('linux/if_tun.h', 'TUN_F_TSO4')
+    conf.set('HAVE_TUN_OFFLOAD', 1)
   endif
 elif host == 'darwin'
   conf.set('ENDIAN_HDR', '<machine/endian.h>')
@@ -132,8 +132,8 @@ endif
 if conf.has('HAVE_LIBPCSCLITE')
   sources += files('src/yubikey.c')
 endif
-if conf.has('HAVE_VHOST')
-  sources += files('src/vhost.c')
+if conf.has('HAVE_TUN_OFFLOAD')
+  sources += files('src/tun-offload.c')
 endif
 
 executable('gp',
@@ -148,3 +148,18 @@ configure_file(
   configuration : {'DEFAULT_VPNCSCRIPT' : get_option('vpnc_script')},
   install : true,
   install_dir : get_option('mandir') / 'man8')
+
+if conf.has('HAVE_TUN_OFFLOAD')
+  test('checksum',
+    executable('test-checksum',
+      'tests/test-checksum.c',
+      include_directories : include_directories('src', 'src/json'),
+      dependencies : deps),
+    suite : 'offload')
+  test('offload',
+    executable('test-offload',
+      'tests/test-offload.c',
+      include_directories : include_directories('src', 'src/json'),
+      dependencies : deps),
+    suite : 'offload')
+endif

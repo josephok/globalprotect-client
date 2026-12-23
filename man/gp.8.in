@@ -331,13 +331,6 @@ benefit. With the default of 32, we are able to saturate a single
 Gigabit Ethernet from modest hardware, which is more than enough for
 most VPN users.
 
-If gp is built with vhost-net support, it will only be used
-if the queue length is set to 16 or more. This is because vhost-net
-introduces a small amount of additional latency, but improves total
-bandwidth quite considerably for those operating at high traffic
-rates. Thus it makes sense to use it when the user has indicated a
-preference for bandwidth over latency, by increasing the queue size.
-
 .TP
 .B \-s,\-\-script=SCRIPT
 Invoke

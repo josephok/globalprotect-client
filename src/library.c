@@ -116,11 +116,6 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 #ifdef HAVE_EPOLL
 	vpninfo->epoll_fd = -1;
 #endif
-#ifdef HAVE_VHOST
-	vpninfo->vhost_fd = -1;
-	vpninfo->vhost_call_fd = -1;
-	vpninfo->vhost_kick_fd = -1;
-#endif
 	vpninfo->tun_fd = -1;
 	vpninfo->ssl_fd = -1;
 	vpninfo->dtls_fd = -1;
@@ -131,7 +126,7 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	init_pkt_queue(&vpninfo->outgoing_queue);
 	init_pkt_queue(&vpninfo->tcp_control_queue);
 	vpninfo->udp_rcvbuf = DEFAULT_UDP_RCVBUF;
-	vpninfo->max_qlen = 32;	  /* >=16 will enable vhost-net on Linux */
+	vpninfo->max_qlen = 32;
 	vpninfo->peer_addr = NULL;
 	vpninfo->dtls_addr = NULL;
 	vpninfo->useragent = NULL;
@@ -163,9 +158,6 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	vpninfo->ssl_read = NULL;
 	vpninfo->ssl_gets = NULL;
 	vpninfo->ssl_write = NULL;
-#ifdef HAVE_VHOST
-	vpninfo->vhost_fd = vpninfo->vhost_call_fd = vpninfo->vhost_kick_fd = -1;
-#endif
 
 	/* Initialisations of member variables that acquire resources. */
 	if (!(vpninfo->useragent = openconnect_create_useragent(useragent)))
