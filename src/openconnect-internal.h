@@ -208,6 +208,7 @@ struct http_auth_state {
 	char *challenge;
 };
 
+#define ESP_BATCH 32 /* max datagrams per recvmmsg()/sendmmsg() */
 #define TLS_OVERHEAD 5 /* TLS record header */
 struct esp {
 	gnutls_cipher_hd_t cipher;
@@ -378,12 +379,11 @@ struct openconnect_info {
 	struct pin_cache *pin_cache;
 	struct keepalive_info ssl_times;
 
-	int deflate_pkt_size;			/* It may need to be larger than MTU */
-	struct pkt *deflate_pkt;		/* For compressing outbound packets into */
+	struct pkt *esp_txq[ESP_BATCH];		/* Encrypted ESP packets not yet sent */
+	int esp_txq_n;
 	struct pkt *current_ssl_pkt;		/* Partially sent SSL packet */
 	/* Packet buffers for receiving into */
 	struct pkt *cstp_pkt;
-	struct pkt *dtls_pkt;
 	struct pkt *tun_pkt;
 	int pkt_trailer; /* How many bytes after payload for encryption (ESP HMAC) */
 

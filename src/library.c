@@ -101,10 +101,8 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	vpninfo->script_env = NULL;
 	vpninfo->ciphersuite_config = NULL;
 	vpninfo->pin_cache = NULL;
-	vpninfo->deflate_pkt = NULL;
 	vpninfo->current_ssl_pkt = NULL;
 	vpninfo->cstp_pkt = NULL;
-	vpninfo->dtls_pkt = NULL;
 	vpninfo->tun_pkt = NULL;
 	vpninfo->cstp_cipher = NULL;
 	vpninfo->dtls_cipher_desc = NULL;
@@ -505,9 +503,7 @@ void openconnect_vpninfo_free(struct openconnect_info *vpninfo)
 		close(vpninfo->epoll_fd);
 #endif
 
-	free_pkt(vpninfo, vpninfo->deflate_pkt);
 	free_pkt(vpninfo, vpninfo->tun_pkt);
-	free_pkt(vpninfo, vpninfo->dtls_pkt);
 	free_pkt(vpninfo, vpninfo->cstp_pkt);
 	struct pkt *pkt;
 	while ((pkt = dequeue_packet(&vpninfo->free_queue)))

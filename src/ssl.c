@@ -870,8 +870,6 @@ int ssl_reconnect(struct openconnect_info *vpninfo)
 	timeout = vpninfo->reconnect_timeout;
 	interval = vpninfo->reconnect_interval;
 
-	free_pkt(vpninfo, vpninfo->dtls_pkt);
-	vpninfo->dtls_pkt = NULL;
 	free_pkt(vpninfo, vpninfo->tun_pkt);
 	vpninfo->tun_pkt = NULL;
 
