@@ -52,6 +52,33 @@ int tun_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable, i
 	struct pkt *this;
 	int work_done = 0;
 
+#ifdef HAVE_TUN_OFFLOAD
+	if (vpninfo->tun_vnet) {
+		if (readable && read_fd_monitored(vpninfo, tun)) {
+			int n;
+
+			while ((n = tun_offload_read(vpninfo)) >= 0) {
+				if (n)
+					work_done = 1;
+				if (vpninfo->outgoing_queue.count +
+				    vpninfo->tcp_control_queue.count >= vpninfo->max_qlen) {
+					unmonitor_read_fd(vpninfo, tun);
+					break;
+				}
+			}
+		} else if (vpninfo->outgoing_queue.count + vpninfo->tcp_control_queue.count < vpninfo->max_qlen) {
+			monitor_read_fd(vpninfo, tun);
+		}
+
+		while (vpninfo->incoming_queue.count) {
+			unmonitor_write_fd(vpninfo, tun);
+			if (tun_offload_write(vpninfo))
+				break;
+		}
+		return work_done;
+	}
+#endif
+
 	if (readable && read_fd_monitored(vpninfo, tun)) {
 		struct pkt *out_pkt = vpninfo->tun_pkt;
 		while (1) {
@@ -165,9 +192,6 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 {
 	int ret = 0;
 	int tun_r = 1, udp_r = 1, tcp_r = 1;
-#ifdef HAVE_VHOST
-	int vhost_r = 0;
-#endif
 
 	vpninfo->reconnect_timeout = reconnect_timeout;
 	vpninfo->reconnect_interval = reconnect_interval;
@@ -201,7 +225,7 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 				ret = setup_tun_device(vpninfo);
 				if (ret)
 					break;
-				/* TUN setup (vpnc-script + vhost-net) may block for tens of
+				/* TUN setup (vpnc-script) may block for tens of
 				 * seconds. Reset the ESP DPD timer so we don't immediately
 				 * declare the peer dead just because we couldn't service
 				 * esp_mainloop during that time. */
@@ -234,14 +258,6 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 			/* no tun yet; clear any queued packets */
 			while ((this = dequeue_packet(&vpninfo->incoming_queue)))
 				free_pkt(vpninfo, this);
-#ifdef HAVE_VHOST
-		} else if (vpninfo->vhost_fd >= 0) {
-			did_work += vhost_tun_mainloop(vpninfo, &timeout, vhost_r, did_work);
-			/* If it returns zero *then* it will have read the eventfd
-			 * and there's no need to do so again until we poll again. */
-			if (!did_work)
-				vhost_r = 0;
-#endif
 		} else {
 			did_work += tun_mainloop(vpninfo, &timeout, tun_r, did_work);
 		}
@@ -324,15 +340,9 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 				update_epoll_fd(vpninfo, ssl);
 				update_epoll_fd(vpninfo, cmd);
 				update_epoll_fd(vpninfo, dtls);
-#ifdef HAVE_VHOST
-				update_epoll_fd(vpninfo, vhost_call);
-#endif
 			}
 
 			tun_r = udp_r = tcp_r = 0;
-#ifdef HAVE_VHOST
-			vhost_r = 0;
-#endif
 
 			int nfds = epoll_wait(vpninfo->epoll_fd, evs, 5, timeout);
 			if (nfds < 0) {
@@ -351,10 +361,6 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 						tcp_r = 1;
 					else if (evs[nfds].data.fd == vpninfo->dtls_fd)
 						udp_r = 1;
-#ifdef HAVE_VHOST
-					else if (evs[nfds].data.fd == vpninfo->vhost_call_fd)
-						vhost_r = 1;
-#endif
 				}
 			}
 			continue;
@@ -373,10 +379,6 @@ int openconnect_mainloop(struct openconnect_info *vpninfo,
 			vpn_perror(vpninfo, _("Failed select() in mainloop"));
 			break;
 		}
-#ifdef HAVE_VHOST
-		if (vpninfo->vhost_call_fd >= 0)
-			vhost_r = FD_ISSET(vpninfo->vhost_call_fd, &rfds);
-#endif
 		if (vpninfo->tun_fd >= 0)
 			tun_r = FD_ISSET(vpninfo->tun_fd, &rfds);
 		if (vpninfo->dtls_fd >= 0)

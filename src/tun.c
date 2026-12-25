@@ -121,6 +121,23 @@ intptr_t os_setup_tun(struct openconnect_info *vpninfo)
 		return -EIO;
 	}
 
+#ifdef HAVE_TUN_OFFLOAD
+	ifr.ifr_flags |= IFF_VNET_HDR;
+	vpninfo->tun_vnet = 1;
+	if (ioctl(tun_fd, TUNSETIFF, (void *) &ifr) < 0) {
+		ifr.ifr_flags &= ~IFF_VNET_HDR;
+		vpninfo->tun_vnet = 0;
+	} else if (tun_offload_setup(vpninfo, tun_fd) < 0) {
+		close(tun_fd);
+		tun_offload_free(vpninfo);
+		return -ENOMEM;
+	}
+	if (vpninfo->tun_vnet) {
+		if (!vpninfo->ifname)
+			vpninfo->ifname = strdup(ifr.ifr_name);
+		return tun_fd;
+	}
+#endif
 	if (ioctl(tun_fd, TUNSETIFF, (void *) &ifr) < 0) {
 		int err = errno;
 		vpn_progress(vpninfo, PRG_ERR,
@@ -332,11 +349,6 @@ int openconnect_setup_tun_fd(struct openconnect_info *vpninfo, int tun_fd)
 		return -EIO;
 	}
 
-#ifdef HAVE_VHOST
-	if (!setup_vhost(vpninfo, tun_fd))
-		return 0;
-#endif
-
 	monitor_fd_new(vpninfo, tun);
 	monitor_read_fd(vpninfo, tun);
 
@@ -461,11 +473,10 @@ void os_shutdown_tun(struct openconnect_info *vpninfo)
 		script_config_tun(vpninfo, "disconnect");
 	}
 
-#ifdef HAVE_VHOST
-	shutdown_vhost(vpninfo);
-#endif
-
 	if (vpninfo->vpnc_script)
 		close(vpninfo->tun_fd);
 	vpninfo->tun_fd = -1;
+#ifdef HAVE_TUN_OFFLOAD
+	tun_offload_free(vpninfo);
+#endif
 }

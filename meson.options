@@ -5,4 +5,3 @@ option('external_browser', type : 'string', value : '/usr/bin/xdg-open',
 option('pkcs11', type : 'feature', value : 'auto', description : 'PKCS#11 support via p11-kit')
 option('stoken', type : 'feature', value : 'auto', description : 'RSA SecurID software token support')
 option('yubikey', type : 'feature', value : 'auto', description : 'Yubikey OATH support via PC/SC')
-option('vhost', type : 'feature', value : 'auto', description : 'vhost-net accelerated tun (Linux)')

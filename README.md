@@ -18,10 +18,13 @@ Optional:
 | PKCS#11 | p11-kit | `-Dpkcs11` |
 | RSA SecurID soft token | libstoken | `-Dstoken` |
 | Yubikey OATH | PC/SC (libpcsclite) | `-Dyubikey` |
-| vhost-net accelerated tun (Linux) | – | `-Dvhost` |
 
 TOTP/HOTP tokens are always available. Optional features are `auto` by default
 (enabled if found); use `-Dname=enabled` or `-Dname=disabled` to force.
+
+On Linux the TUN device is opened with `IFF_VNET_HDR`, so TCP (and, on kernels
+≥ 6.2, UDP) GSO/GRO is used automatically between the client and the kernel.
+It falls back to plain packets if the kernel refuses.
 
 Install the dependencies, e.g.:
 

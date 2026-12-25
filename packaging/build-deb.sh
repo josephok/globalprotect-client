@@ -35,7 +35,7 @@ mkdir -p "$PKG"
 
 meson setup "$WORK/build" "$ROOT" --prefix=/usr \
     -Dvpnc_script=/usr/share/vpnc-scripts/vpnc-script \
-    -Dpkcs11=enabled -Dstoken=disabled -Dyubikey=disabled -Dvhost=enabled >/dev/null
+    -Dpkcs11=enabled -Dstoken=disabled -Dyubikey=disabled >/dev/null
 meson compile -C "$WORK/build"
 DESTDIR="$PKG" meson install -C "$WORK/build" --no-rebuild --strip
 gzip -9n "$PKG/usr/share/man/man8/gp.8"

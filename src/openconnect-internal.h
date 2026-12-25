@@ -102,19 +102,6 @@ extern char **environ;
 #define IPPROTO_IPIP 0x04
 #endif
 
-#ifdef HAVE_VHOST
-#include <linux/virtio_net.h>
-#include <linux/vhost.h>
-
-struct oc_vring {
-	struct vring_desc *desc;
-	struct vring_avail *avail;
-	struct vring_used *used;
-	uint16_t seen_used;
-};
-
-#endif
-
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 
 /****************************************************************************/
@@ -133,12 +120,6 @@ struct pkt {
 			unsigned char pad[8];
 			unsigned char hdr[16];
 		} gpst;
-#ifdef HAVE_VHOST
-		struct {
-			unsigned char pad[12];
-			struct virtio_net_hdr_mrg_rxbuf h;
-		} virtio;
-#endif
 	};
 	unsigned char data[];
 };
@@ -454,17 +435,13 @@ struct openconnect_info {
 	int epoll_fd;
 	int epoll_update;
 	uint32_t tun_epoll, ssl_epoll, dtls_epoll, cmd_epoll;
-#ifdef HAVE_VHOST
-	uint32_t vhost_call_epoll;
-#endif
 #endif
 
-#ifdef HAVE_VHOST
-	int vhost_ring_size;
-	int vhost_fd, vhost_call_fd, vhost_kick_fd;
-	struct oc_vring tx_vring, rx_vring;
-	#endif
 	int tun_fd;
+	int tun_vnet;
+	int tun_udp_gro;
+	uint8_t *tun_rdbuf;
+	unsigned long tun_gso_in, tun_gso_out, tun_gro_in, tun_gro_out, tun_drops;
 	int ssl_fd;
 	int dtls_fd;
 
@@ -817,13 +794,14 @@ void free_split_routes(struct oc_ip_info *ip_info);
 int install_vpn_opts(struct openconnect_info *vpninfo, struct oc_vpn_option *opt,
 		     struct oc_ip_info *ip_info);
 
-/* vhost.h */
-int setup_vhost(struct openconnect_info *vpninfo, int tun_fd);
-void shutdown_vhost(struct openconnect_info *vpninfo);
-int vhost_tun_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable, int did_work);
-
-/* tun.c / tun-win32.c */
+/* tun.c */
 void os_shutdown_tun(struct openconnect_info *vpninfo);
+#ifdef HAVE_TUN_OFFLOAD
+int tun_offload_setup(struct openconnect_info *vpninfo, int fd);
+void tun_offload_free(struct openconnect_info *vpninfo);
+int tun_offload_read(struct openconnect_info *vpninfo);
+int tun_offload_write(struct openconnect_info *vpninfo);
+#endif
 int os_read_tun(struct openconnect_info *vpninfo, struct pkt *pkt);
 int os_write_tun(struct openconnect_info *vpninfo, struct pkt *pkt);
 intptr_t os_setup_tun(struct openconnect_info *vpninfo);

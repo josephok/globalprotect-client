@@ -91,7 +91,6 @@ int esp_setup(struct openconnect_info *vpninfo)
 	print_esp_keys(vpninfo, _("incoming"), &vpninfo->esp_in[vpninfo->current_esp_in]);
 	print_esp_keys(vpninfo, _("outgoing"), &vpninfo->esp_out);
 
-	vpn_progress(vpninfo, PRG_DEBUG, _("Send ESP probes\n"));
 	gpst_esp_send_probes(vpninfo);
 
 	return 0;
@@ -275,7 +274,6 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 			return work_done;
 		}
 
-		vpn_progress(vpninfo, PRG_DEBUG, _("Send ESP probes\n"));
 		gpst_esp_send_probes(vpninfo);
 
 		vpninfo->dtls_times.last_tx = now;
@@ -294,7 +292,6 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 		goto need_reconnect;
 
 	case KA_DPD:
-		vpn_progress(vpninfo, PRG_DEBUG, _("Send ESP probes for DPD\n"));
 		vpninfo->udp_probes_sent++;
 		gpst_esp_send_probes(vpninfo);
 		work_done = 1;

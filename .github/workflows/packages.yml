@@ -8,6 +8,31 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    name: test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc meson ninja-build pkg-config \
+            libgnutls28-dev libxml2-dev libp11-kit-dev zlib1g-dev
+      - name: Build and test
+        run: |
+          meson setup build
+          meson compile -C build
+          meson test -C build --print-errorlogs
+
   deb:
     name: deb (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
