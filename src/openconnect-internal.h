@@ -208,7 +208,7 @@ struct http_auth_state {
 	char *challenge;
 };
 
-#define TLS_OVERHEAD 5 /* packet + header */
+#define TLS_OVERHEAD 5 /* TLS record header */
 struct esp {
 	gnutls_cipher_hd_t cipher;
 	gnutls_hmac_hd_t hmac;

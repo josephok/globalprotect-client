@@ -62,9 +62,9 @@ int calculate_mtu(struct openconnect_info *vpninfo, int is_udp,
 				base_mtu = ti.tcpi_pmtu;
 			}
 
-			/* Use largest MSS */
-			mss = MAX(ti.tcpi_rcv_mss, ti.tcpi_snd_mss);
-			mss = MAX(mss, ti.tcpi_advmss);
+			/* snd_mss is what this connection can actually send;
+			 * advmss only reflects our own interface MTU. */
+			mss = ti.tcpi_snd_mss;
 		}
 	}
 #endif

@@ -17,8 +17,6 @@ conf.set_quoted('PACKAGE_VERSION', meson.project_version())
 conf.set_quoted('VERSION', meson.project_version())
 conf.set_quoted('DEFAULT_VPNCSCRIPT', get_option('vpnc_script'))
 conf.set_quoted('DEFAULT_EXTERNAL_BROWSER', get_option('external_browser'))
-conf.set('HAVE_ESP', 1)
-conf.set('HAVE_JSON', 1)
 
 # Required dependencies
 gnutls = dependency('gnutls', version : '>=3.6.0')

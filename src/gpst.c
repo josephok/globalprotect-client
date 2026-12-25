@@ -19,10 +19,7 @@
 
 #include "openconnect-internal.h"
 
-#if HAVE_JSON
 #include "json.h"
-#endif
-
 
 #include <unistd.h>
 #include <fcntl.h>
@@ -108,18 +105,14 @@ static char *json_get_string(const char *start, size_t length)
 	char *s;
 	if (!length)
 		length = strlen(start);
-#if HAVE_JSON
 	json_value *val = json_parse(start, length);
 	if (val && val->type == json_string) {
 		/* XX: will need to switch to strdup() if we ever use a custom allocator for JSON */
 		s = val->u.string.ptr;
 		val->u.string.ptr = NULL;
 	} else
-#endif
 		s = length < 2 ? NULL : strndup(start+1, length-2);
-#if HAVE_JSON
 	json_value_free(val);
-#endif
 	return s;
 }
 
@@ -618,6 +611,21 @@ cannot_esp:
 	return ret;
 }
 
+/* Per-packet overhead inside the TCP stream: the 16-byte GPST frame header
+ * plus one TLS record (header, explicit nonce/IV, MAC/tag, worst-case padding).
+ * Each packet is sent with a single write, i.e. one TLS record.
+ */
+static int gpst_tls_overhead(struct openconnect_info *vpninfo)
+{
+	size_t rec = 0;
+
+	if (vpninfo->https_sess && vpninfo->ssl_fd != -1)
+		rec = gnutls_record_overhead_size(vpninfo->https_sess);
+	if (!rec)
+		rec = TLS_OVERHEAD + 8 + 16; /* TLS 1.2 AES-GCM: header, nonce, tag */
+	return 16 + rec;
+}
+
 static int gpst_get_config(struct openconnect_info *vpninfo)
 {
 	char *orig_path;
@@ -670,21 +678,23 @@ static int gpst_get_config(struct openconnect_info *vpninfo)
 			no_esp_reason = _("ESP disabled");
 		else if (vpninfo->dtls_state == DTLS_NOSECRET)
 			no_esp_reason = _("No ESP keys received");
-		int esp_mtu = calculate_mtu(
+		/* ESP may fall back to HTTPS later without a new MTU, so use the smaller one */
+		vpninfo->ip_info.mtu = calculate_mtu(vpninfo, 0, gpst_tls_overhead(vpninfo), 0, 1);
+		if (!no_esp_reason) {
+			int esp_mtu = calculate_mtu(
 				vpninfo, 1,
 				ESP_HEADER_SIZE + vpninfo->hmac_out_len + MAX_IV_SIZE, /* ESP header size */
 				ESP_FOOTER_SIZE, /* ESP footer (contributes to payload before padding) */
 				16 /* blocksize for both AES-128 and AES-256 */ );
-		int ssl_mtu = calculate_mtu(vpninfo, 0, TLS_OVERHEAD, 0, 1);
-		vpn_progress(vpninfo, PRG_DEBUG,
-			     _("No MTU received from server; Base MTU=%d, calculated MTU %d for ESP tunnel and %d for SSL tunnel.\n"),
-			     vpninfo->basemtu, esp_mtu, ssl_mtu);
-
-		vpninfo->ip_info.mtu = MIN(esp_mtu, ssl_mtu);
+			vpn_progress(vpninfo, PRG_DEBUG,
+				     _("Calculated MTU %d for ESP tunnel and %d for SSL tunnel\n"),
+				     esp_mtu, vpninfo->ip_info.mtu);
+			vpninfo->ip_info.mtu = MIN(esp_mtu, vpninfo->ip_info.mtu);
+		}
 
 		vpn_progress(vpninfo, PRG_ERR,
 			     _("No MTU received. Calculated %d for %s%s\n"), vpninfo->ip_info.mtu,
-			     no_esp_reason ? "SSL tunnel. " : "ESP tunnel", no_esp_reason ? : "");
+			     no_esp_reason ? "SSL tunnel. " : "ESP/SSL tunnels", no_esp_reason ? : "");
 		/* return -EINVAL; */
 	}
 
@@ -1196,9 +1206,6 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 		vpninfo->ssl_times.last_rx = time(NULL);
 		switch (ethertype) {
 		case 0:
-			vpn_progress(vpninfo, PRG_DEBUG,
-				     _("Got GPST DPD/keepalive response\n"));
-
 			if (one != 0 || zero != 0) {
 				vpn_progress(vpninfo, PRG_DEBUG,
 					     _("Expected 0000000000000000 as last 8 bytes of DPD/keepalive packet header, but got:\n"));
@@ -1326,8 +1333,6 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 			break;
 		/* fall through */
 	case KA_DPD:
-		vpn_progress(vpninfo, PRG_DEBUG, _("Send GPST DPD/keepalive request\n"));
-
 		vpninfo->current_ssl_pkt = (struct pkt *)&dpd_pkt;
 		goto handle_outgoing;
 	}
