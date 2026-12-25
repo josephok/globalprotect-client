@@ -796,6 +796,8 @@ int udp_connect(struct openconnect_info *vpninfo)
 	if (!getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, &l))
 		vpn_progress(vpninfo, PRG_DEBUG, "UDP SO_SNDBUF: %d\n", sndbuf);
 
+	esp_udp_offload_setup(vpninfo, fd);
+
 	int rcvbuf = vpninfo->udp_rcvbuf;
 
 	if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (void *)&rcvbuf, sizeof(rcvbuf)) < 0)
