@@ -784,10 +784,7 @@ int udp_connect(struct openconnect_info *vpninfo)
 	if (vpninfo->protect_socket)
 		vpninfo->protect_socket(vpninfo->cbdata, fd);
 
-	sndbuf = vpninfo->ip_info.mtu;
-	if (!sndbuf)
-		sndbuf = 1500;
-	sndbuf *= vpninfo->max_qlen;
+	sndbuf = vpninfo->udp_sndbuf;
 	if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, sizeof(sndbuf)) < 0) {
 		vpn_perror(vpninfo, "Set UDP socket send buffer");
 	}
@@ -795,6 +792,8 @@ int udp_connect(struct openconnect_info *vpninfo)
 	socklen_t l = sizeof(sndbuf);
 	if (!getsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, &l))
 		vpn_progress(vpninfo, PRG_DEBUG, "UDP SO_SNDBUF: %d\n", sndbuf);
+
+	esp_udp_offload_setup(vpninfo, fd);
 
 	int rcvbuf = vpninfo->udp_rcvbuf;
 
@@ -870,8 +869,6 @@ int ssl_reconnect(struct openconnect_info *vpninfo)
 	timeout = vpninfo->reconnect_timeout;
 	interval = vpninfo->reconnect_interval;
 
-	free_pkt(vpninfo, vpninfo->dtls_pkt);
-	vpninfo->dtls_pkt = NULL;
 	free_pkt(vpninfo, vpninfo->tun_pkt);
 	vpninfo->tun_pkt = NULL;
 

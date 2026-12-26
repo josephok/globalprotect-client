@@ -101,10 +101,8 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	vpninfo->script_env = NULL;
 	vpninfo->ciphersuite_config = NULL;
 	vpninfo->pin_cache = NULL;
-	vpninfo->deflate_pkt = NULL;
 	vpninfo->current_ssl_pkt = NULL;
 	vpninfo->cstp_pkt = NULL;
-	vpninfo->dtls_pkt = NULL;
 	vpninfo->tun_pkt = NULL;
 	vpninfo->cstp_cipher = NULL;
 	vpninfo->dtls_cipher_desc = NULL;
@@ -125,6 +123,7 @@ struct openconnect_info *openconnect_vpninfo_new(const char *useragent,
 	init_pkt_queue(&vpninfo->incoming_queue);
 	init_pkt_queue(&vpninfo->outgoing_queue);
 	init_pkt_queue(&vpninfo->tcp_control_queue);
+	vpninfo->udp_sndbuf = DEFAULT_UDP_SNDBUF;
 	vpninfo->udp_rcvbuf = DEFAULT_UDP_RCVBUF;
 	vpninfo->max_qlen = 32;
 	vpninfo->peer_addr = NULL;
@@ -505,10 +504,9 @@ void openconnect_vpninfo_free(struct openconnect_info *vpninfo)
 		close(vpninfo->epoll_fd);
 #endif
 
-	free_pkt(vpninfo, vpninfo->deflate_pkt);
 	free_pkt(vpninfo, vpninfo->tun_pkt);
-	free_pkt(vpninfo, vpninfo->dtls_pkt);
 	free_pkt(vpninfo, vpninfo->cstp_pkt);
+	free(vpninfo->gro_buf);
 	struct pkt *pkt;
 	while ((pkt = dequeue_packet(&vpninfo->free_queue)))
 		free(pkt);

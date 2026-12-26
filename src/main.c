@@ -141,6 +141,7 @@ enum {
 	OPT_NON_INTER,
 	OPT_DTLS_LOCAL_PORT,
 	OPT_UDP_RCVBUF,
+	OPT_UDP_SNDBUF,
 	OPT_TOKEN_MODE,
 	OPT_TOKEN_SECRET,
 	OPT_OS,
@@ -220,6 +221,7 @@ static const struct option long_options[] = {
 	OPTION("non-inter", 0, OPT_NON_INTER),
 	OPTION("dtls-local-port", 1, OPT_DTLS_LOCAL_PORT),
 	OPTION("udp-rcvbuf", 1, OPT_UDP_RCVBUF),
+	OPTION("udp-sndbuf", 1, OPT_UDP_SNDBUF),
 	OPTION("token-mode", 1, OPT_TOKEN_MODE),
 	OPTION("token-secret", 1, OPT_TOKEN_SECRET),
 	OPTION("os", 1, OPT_OS),
@@ -507,6 +509,7 @@ static void usage(void)
 	printf("      --passtos                   %s\n", _("Copy TOS / TCLASS field into ESP packets"));
 	printf("      --dtls-local-port=PORT      %s\n", _("Set local port for ESP datagrams"));
 	printf("      --udp-rcvbuf=BYTES          %s\n", _("Set ESP UDP receive buffer size (default 4194304)"));
+	printf("      --udp-sndbuf=BYTES          %s\n", _("Set ESP UDP send buffer size (default 1048576)"));
 
 	printf("\n%s:\n", _("Authentication (two-phase)"));
 	printf("  -C, --cookie=COOKIE             %s\n", _("Use authentication cookie COOKIE"));
@@ -965,6 +968,7 @@ static int autocomplete(int argc, char **argv)
 			case OPT_FORCE_TROJAN: /* --force-trojan */
 			case OPT_DTLS_LOCAL_PORT: /* --dtls-local-port */
 			case OPT_UDP_RCVBUF: /* --udp-rcvbuf */
+			case OPT_UDP_SNDBUF: /* --udp-sndbuf */
 			case 'F': /* --form-entry */
 			case OPT_GNUTLS_DEBUG: /* --gnutls-debug */
 			case OPT_CIPHERSUITES: /* --gnutls-priority */
@@ -1479,6 +1483,14 @@ int main(int argc, char *argv[])
 			vpninfo->udp_rcvbuf = atoi(config_arg);
 			if (vpninfo->udp_rcvbuf <= 0) {
 				fprintf(stderr, _("Invalid --udp-rcvbuf value '%s'\n"), config_arg);
+				exit(1);
+			}
+			break;
+		case OPT_UDP_SNDBUF:
+			assert_nonnull_config_arg("udp-sndbuf", config_arg);
+			vpninfo->udp_sndbuf = atoi(config_arg);
+			if (vpninfo->udp_sndbuf <= 0) {
+				fprintf(stderr, _("Invalid --udp-sndbuf value '%s'\n"), config_arg);
 				exit(1);
 			}
 			break;

@@ -178,6 +178,9 @@ struct oc_text_buf {
 /* Default SO_RCVBUF for the ESP UDP socket (4 MiB) */
 #define DEFAULT_UDP_RCVBUF	4194304
 
+/* Default SO_SNDBUF for the ESP UDP socket (1 MiB) */
+#define DEFAULT_UDP_SNDBUF	1048576
+
 #define HTTP_NO_FLAGS		0
 #define HTTP_REDIRECT		1
 #define HTTP_REDIRECT_TO_GET	2
@@ -208,6 +211,24 @@ struct http_auth_state {
 	char *challenge;
 };
 
+#define ESP_BATCH 64 /* max packets per sendmmsg() */
+#ifdef __linux__
+#ifndef SOL_UDP
+#define SOL_UDP			17
+#endif
+#ifndef UDP_SEGMENT
+#define UDP_SEGMENT		103
+#endif
+#ifndef UDP_GRO
+#define UDP_GRO			104
+#endif
+/* Kernel limits for a single GSO datagram */
+#define UDP_GSO_MAX_SEGS	64
+#define UDP_GSO_MAX_BYTES	65000
+/* Receive buffers for GRO-coalesced datagrams */
+#define UDP_GRO_BUF_SIZE	65536
+#define ESP_GRO_SLOTS		4
+#endif
 #define TLS_OVERHEAD 5 /* TLS record header */
 struct esp {
 	gnutls_cipher_hd_t cipher;
@@ -378,12 +399,13 @@ struct openconnect_info {
 	struct pin_cache *pin_cache;
 	struct keepalive_info ssl_times;
 
-	int deflate_pkt_size;			/* It may need to be larger than MTU */
-	struct pkt *deflate_pkt;		/* For compressing outbound packets into */
+	struct pkt *esp_txq[ESP_BATCH];		/* Encrypted ESP packets not yet sent */
+	int esp_txq_n;
+	int udp_gro, udp_gso;			/* Enabled on the current ESP UDP socket */
+	unsigned char *gro_buf;			/* ESP_GRO_SLOTS buffers for GRO-coalesced datagrams */
 	struct pkt *current_ssl_pkt;		/* Partially sent SSL packet */
 	/* Packet buffers for receiving into */
 	struct pkt *cstp_pkt;
-	struct pkt *dtls_pkt;
 	struct pkt *tun_pkt;
 	int pkt_trailer; /* How many bytes after payload for encryption (ESP HMAC) */
 
@@ -479,6 +501,7 @@ struct openconnect_info {
 	int dtls_local_port;
 	int no_pre_init;	/* --no-pre-init */
 	int no_split_excludes;	/* --no-split-excludes */
+	int udp_sndbuf;		/* SO_SNDBUF for the ESP UDP socket */
 	int udp_rcvbuf;		/* SO_RCVBUF for the ESP UDP socket */
 
 	int is_dyndns; /* Attempt to redo DNS lookup on each CSTP reconnect */
@@ -875,6 +898,7 @@ int verify_packet_seqno(struct openconnect_info *vpninfo,
 			struct esp *esp, uint32_t seq);
 int esp_setup(struct openconnect_info *vpninfo);
 int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable);
+void esp_udp_offload_setup(struct openconnect_info *vpninfo, int fd);
 void esp_close(struct openconnect_info *vpninfo);
 void esp_shutdown(struct openconnect_info *vpninfo);
 int print_esp_keys(struct openconnect_info *vpninfo, const char *name, struct esp *esp);
