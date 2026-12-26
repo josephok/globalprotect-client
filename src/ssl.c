@@ -784,10 +784,7 @@ int udp_connect(struct openconnect_info *vpninfo)
 	if (vpninfo->protect_socket)
 		vpninfo->protect_socket(vpninfo->cbdata, fd);
 
-	sndbuf = vpninfo->ip_info.mtu;
-	if (!sndbuf)
-		sndbuf = 1500;
-	sndbuf *= vpninfo->max_qlen;
+	sndbuf = vpninfo->udp_sndbuf;
 	if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (void *)&sndbuf, sizeof(sndbuf)) < 0) {
 		vpn_perror(vpninfo, "Set UDP socket send buffer");
 	}

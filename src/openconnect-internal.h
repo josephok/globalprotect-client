@@ -178,6 +178,9 @@ struct oc_text_buf {
 /* Default SO_RCVBUF for the ESP UDP socket (4 MiB) */
 #define DEFAULT_UDP_RCVBUF	4194304
 
+/* Default SO_SNDBUF for the ESP UDP socket (1 MiB) */
+#define DEFAULT_UDP_SNDBUF	1048576
+
 #define HTTP_NO_FLAGS		0
 #define HTTP_REDIRECT		1
 #define HTTP_REDIRECT_TO_GET	2
@@ -498,6 +501,7 @@ struct openconnect_info {
 	int dtls_local_port;
 	int no_pre_init;	/* --no-pre-init */
 	int no_split_excludes;	/* --no-split-excludes */
+	int udp_sndbuf;		/* SO_SNDBUF for the ESP UDP socket */
 	int udp_rcvbuf;		/* SO_RCVBUF for the ESP UDP socket */
 
 	int is_dyndns; /* Attempt to redo DNS lookup on each CSTP reconnect */

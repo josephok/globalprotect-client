@@ -46,6 +46,7 @@ gp \- Command-line client for Palo Alto Networks GlobalProtect VPN
 .OP \-\-disable\-ipv6
 .OP \-\-dtls\-local\-port port
 .OP \-\-udp\-rcvbuf bytes
+.OP \-\-udp\-sndbuf bytes
 .OP \-\-dump\-http\-traffic
 .OP \-\-no\-system\-trust
 .OP \-\-pfs
@@ -443,6 +444,15 @@ Set the receive buffer size (\fBSO_RCVBUF\fR) of the ESP UDP socket to
 regardless of the system default. The default is 4194304 (4 MiB). The kernel
 caps the value at
 .BR net.core.rmem_max ,
+so that sysctl may need raising for large values to take effect.
+The effective size is shown with
+.BR \-vv .
+.TP
+.B \-\-udp\-sndbuf=BYTES
+Set the send buffer size (\fBSO_SNDBUF\fR) of the ESP UDP socket to
+.I BYTES\fR.
+The default is 1048576 (1 MiB). The kernel caps the value at
+.BR net.core.wmem_max ,
 so that sysctl may need raising for large values to take effect.
 The effective size is shown with
 .BR \-vv .
