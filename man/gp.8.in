@@ -314,7 +314,7 @@ Less output
 .B \-Q,\-\-queue\-len=LEN
 Set packet queue limit to
 .I LEN
-packets. The default is 32. A high value may allow better overall bandwidth
+packets. The default is 64. A high value may allow better overall bandwidth
 but at a cost of latency. If you run Voice over IP or other interactive
 traffic over the VPN, you don't want those packets to be queued behind
 thousands of other large packets which are part of a bulk transfer.
@@ -322,13 +322,15 @@ thousands of other large packets which are part of a bulk transfer.
 This option sets the maximum inbound and outbound packet queue sizes
 in gp itself, which control how many packets will be sent and
 received in a single batch, as well as affecting other buffering such
-as the socket send buffer (SO_SNDBUF) for network connections and the
-OS tunnel device.
+as the OS tunnel device. The ESP socket buffers are set separately with
+.B \-\-udp\-sndbuf
+and
+.BR \-\-udp\-rcvbuf .
 
 Ultimately, the right size for a queue is "just enough packets that it
 never quite gets empty before more are pushed to it". Any higher than
 that is simply introducing bufferbloat and additional latency with no
-benefit. With the default of 32, we are able to saturate a single
+benefit. With the default of 64, we are able to saturate a single
 Gigabit Ethernet from modest hardware, which is more than enough for
 most VPN users.
 
