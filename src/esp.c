@@ -27,6 +27,8 @@
 #include <stdlib.h>
 #include <errno.h>
 
+#define ESP_RX_BATCH 32
+
 int print_esp_keys(struct openconnect_info *vpninfo, const char *name, struct esp *esp)
 {
 	int i;
@@ -127,12 +129,337 @@ int construct_esp_packet(struct openconnect_info *vpninfo, struct pkt *pkt, uint
 	return sizeof(pkt->esp) + pkt->len + padlen + 2 + vpninfo->hmac_out_len;
 }
 
-int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
+/* Enable UDP GSO (send) and GRO (receive) on the ESP socket if the
+ * kernel supports them. */
+void esp_udp_offload_setup(struct openconnect_info *vpninfo, int fd)
+{
+#ifdef __linux__
+	int zero = 0, one = 1;
+
+	vpninfo->udp_gso = vpninfo->udp_gro = 0;
+
+	/* A zero segment size just probes for GSO support */
+	if (!setsockopt(fd, SOL_UDP, UDP_SEGMENT, &zero, sizeof(zero)))
+		vpninfo->udp_gso = 1;
+	else
+		vpn_progress(vpninfo, PRG_DEBUG,
+			     _("UDP_SEGMENT (GSO) not available: %s\n"), strerror(errno));
+
+	if (!vpninfo->gro_buf)
+		vpninfo->gro_buf = malloc(ESP_GRO_SLOTS * UDP_GRO_BUF_SIZE);
+	if (!vpninfo->gro_buf)
+		vpn_progress(vpninfo, PRG_ERR, _("Failed to allocate GRO buffer; disabling GRO\n"));
+	else if (!setsockopt(fd, SOL_UDP, UDP_GRO, &one, sizeof(one)))
+		vpninfo->udp_gro = 1;
+	else
+		vpn_progress(vpninfo, PRG_DEBUG,
+			     _("UDP_GRO not available: %s\n"), strerror(errno));
+
+	vpn_progress(vpninfo, PRG_DEBUG, _("UDP GSO: %s, GRO: %s\n"),
+		     vpninfo->udp_gso ? "on" : "off", vpninfo->udp_gro ? "on" : "off");
+#endif
+}
+
+/* Receive up to n datagrams (each into pkts[i]->esp, at most size bytes).
+ * Returns the number received, or -1 with errno set. */
+static int esp_recv_many(struct openconnect_info *vpninfo, struct pkt **pkts,
+			 int *lens, int n, size_t size)
+{
+#ifdef __linux__
+	struct mmsghdr msgs[ESP_BATCH];
+	struct iovec iov[ESP_BATCH];
+	int i, ret;
+
+	memset(msgs, 0, sizeof(msgs[0]) * n);
+	for (i = 0; i < n; i++) {
+		iov[i].iov_base = (void *)&pkts[i]->esp;
+		iov[i].iov_len = size;
+		msgs[i].msg_hdr.msg_iov = &iov[i];
+		msgs[i].msg_hdr.msg_iovlen = 1;
+	}
+	ret = recvmmsg(vpninfo->dtls_fd, msgs, n, MSG_DONTWAIT, NULL);
+	for (i = 0; i < ret; i++)
+		lens[i] = msgs[i].msg_len;
+	return ret;
+#else
+	int ret = recv(vpninfo->dtls_fd, (void *)&pkts[0]->esp, size, 0);
+
+	if (ret < 0)
+		return -1;
+	lens[0] = ret;
+	return 1;
+#endif
+}
+
+#ifdef __linux__
+/* Like the sendmmsg() path below, but runs of equal-sized packets (all but
+ * the last of a run the same size, the last no larger) go out as a single
+ * UDP GSO datagram. Returns the number of packets sent, -1 with errno set,
+ * or -2 if GSO turned out not to work and was disabled. */
+static int esp_send_gso(struct openconnect_info *vpninfo, struct pkt **pkts, int n)
+{
+	struct mmsghdr msgs[ESP_BATCH];
+	struct iovec iov[ESP_BATCH];
+	union {
+		char buf[CMSG_SPACE(sizeof(uint16_t))];
+		struct cmsghdr align;
+	} cbuf[ESP_BATCH];
+	int gcnt[ESP_BATCH];
+	int i, ng = 0, ret, sent = 0;
+
+	memset(msgs, 0, sizeof(msgs[0]) * n);
+	for (i = 0; i < n; i++) {
+		iov[i].iov_base = (void *)&pkts[i]->esp;
+		iov[i].iov_len = pkts[i]->len;
+	}
+
+	for (i = 0; i < n; ) {
+		struct msghdr *m = &msgs[ng].msg_hdr;
+		int size = pkts[i]->len, total = size, cnt = 1;
+
+		m->msg_iov = &iov[i];
+		i++;
+		while (i < n && cnt < UDP_GSO_MAX_SEGS &&
+		       pkts[i - 1]->len == size && pkts[i]->len <= size &&
+		       total + pkts[i]->len <= UDP_GSO_MAX_BYTES) {
+			total += pkts[i]->len;
+			cnt++;
+			i++;
+		}
+		m->msg_iovlen = cnt;
+		if (cnt > 1) {
+			struct cmsghdr *cm = (void *)cbuf[ng].buf;
+			uint16_t seg = size;
+
+			memset(cbuf[ng].buf, 0, sizeof(cbuf[ng].buf));
+			m->msg_control = cbuf[ng].buf;
+			m->msg_controllen = sizeof(cbuf[ng].buf);
+			cm->cmsg_level = SOL_UDP;
+			cm->cmsg_type = UDP_SEGMENT;
+			cm->cmsg_len = CMSG_LEN(sizeof(seg));
+			memcpy(CMSG_DATA(cm), &seg, sizeof(seg));
+		}
+		gcnt[ng++] = cnt;
+	}
+
+	ret = sendmmsg(vpninfo->dtls_fd, msgs, ng, 0);
+	if (ret < 0) {
+		if (ng < n && (errno == EIO || errno == EINVAL || errno == ENOPROTOOPT)) {
+			vpn_progress(vpninfo, PRG_INFO,
+				     _("UDP GSO send failed (%s); disabling GSO\n"), strerror(errno));
+			vpninfo->udp_gso = 0;
+			return -2;
+		}
+		return -1;
+	}
+	for (i = 0; i < ret; i++)
+		sent += gcnt[i];
+	if (ng < n)
+		vpn_progress(vpninfo, PRG_TRACE, _("UDP GSO: %d packets in %d datagrams\n"), n, ng);
+	return sent;
+}
+#endif
+
+/* Send pkts[i]->esp (pkts[i]->len bytes). Returns the number sent, or -1
+ * with errno set if the first one failed. */
+static int esp_send_many(struct openconnect_info *vpninfo, struct pkt **pkts, int n)
+{
+#ifdef __linux__
+	if (vpninfo->udp_gso) {
+		int ret = esp_send_gso(vpninfo, pkts, n);
+
+		if (ret != -2)
+			return ret;
+	}
+	struct mmsghdr msgs[ESP_BATCH];
+	struct iovec iov[ESP_BATCH];
+	int i;
+
+	memset(msgs, 0, sizeof(msgs[0]) * n);
+	for (i = 0; i < n; i++) {
+		iov[i].iov_base = (void *)&pkts[i]->esp;
+		iov[i].iov_len = pkts[i]->len;
+		msgs[i].msg_hdr.msg_iov = &iov[i];
+		msgs[i].msg_hdr.msg_iovlen = 1;
+	}
+	return sendmmsg(vpninfo->dtls_fd, msgs, n, 0);
+#else
+	int i;
+
+	for (i = 0; i < n; i++) {
+		if (send(vpninfo->dtls_fd, (void *)&pkts[i]->esp, pkts[i]->len, 0) < 0)
+			return i ? i : -1;
+	}
+	return n;
+#endif
+}
+
+/* Validate and decrypt a received datagram of 'len' bytes in pkt->esp.
+ * Returns 1 if pkt now holds a payload packet to pass on, 0 if it was
+ * dropped or consumed (the caller can reuse the buffer). */
+static int esp_rx_one(struct openconnect_info *vpninfo, struct pkt *pkt, int len)
 {
 	struct esp *esp = &vpninfo->esp_in[vpninfo->current_esp_in];
 	struct esp *old_esp = &vpninfo->esp_in[vpninfo->current_esp_in ^ 1];
+	int i;
+
+	/* both supported algos (SHA1 and MD5) have 12-byte MAC lengths (RFC2403 and RFC2404) */
+	if (len <= sizeof(pkt->esp) + vpninfo->hmac_out_len) {
+		vpn_progress(vpninfo, PRG_INFO,
+			     _("ESP packet too short: len=%d esp=%zu hmac=%d\n"),
+			     len, sizeof(pkt->esp), vpninfo->hmac_out_len);
+		return 0;
+	}
+
+	len -= sizeof(pkt->esp) + vpninfo->hmac_out_len;
+	pkt->len = len;
+
+	if (pkt->esp.spi == esp->spi) {
+		if (decrypt_esp_packet(vpninfo, esp, pkt)) {
+			vpn_progress(vpninfo, PRG_INFO,
+				     _("ESP decrypt failed: spi=0x%08x\n"),
+				     (unsigned)ntohl(esp->spi));
+			return 0;
+		}
+	} else if (pkt->esp.spi == old_esp->spi &&
+		   ntohl(pkt->esp.seq) + esp->seq < vpninfo->old_esp_maxseq) {
+		vpn_progress(vpninfo, PRG_TRACE,
+			     _("Received ESP packet from old SPI 0x%x, seq %u\n"),
+			     (unsigned)ntohl(old_esp->spi), (unsigned)ntohl(pkt->esp.seq));
+		if (decrypt_esp_packet(vpninfo, old_esp, pkt))
+			return 0;
+	} else {
+		vpn_progress(vpninfo, PRG_DEBUG,
+			     _("Received ESP packet with invalid SPI 0x%08x\n"),
+			     (unsigned)ntohl(pkt->esp.spi));
+		return 0;
+	}
+
+	/* Possible values of the Next Header field are:
+	   0x04: IP[v4]-in-IP
+	   0x29: IPv6 encapsulation */
+	if (pkt->data[len - 1] == 0x04)
+		vpn_progress(vpninfo, PRG_TRACE, _("Received ESP Legacy IP packet of %d bytes\n"),
+			     len);
+	else if (pkt->data[len - 1] == 0x29)
+		vpn_progress(vpninfo, PRG_TRACE, _("Received ESP IPv6 packet of %d bytes\n"),
+			     len);
+	else {
+		vpn_progress(vpninfo, PRG_ERR,
+			     _("Received ESP packet of %d bytes with unrecognised payload type %02x\n"),
+			     len, pkt->data[len-1]);
+		return 0;
+	}
+
+	if (len <= 2 + pkt->data[len - 2]) {
+		vpn_progress(vpninfo, PRG_ERR,
+			     _("Invalid padding length %02x in ESP\n"),
+			     pkt->data[len - 2]);
+		return 0;
+	}
+	pkt->len = len - 2 - pkt->data[len - 2];
+	for (i = 0 ; i < pkt->data[len - 2]; i++) {
+		if (pkt->data[pkt->len + i] != i + 1)
+			break;
+	}
+	if (i != pkt->data[len - 2]) {
+		vpn_progress(vpninfo, PRG_ERR,
+			     _("Invalid padding bytes in ESP\n"));
+		return 0;
+	}
+	vpninfo->dtls_times.last_rx = time(NULL);
+
+	if (gpst_esp_catch_probe(vpninfo, pkt)) {
+		if (vpninfo->dtls_state == DTLS_SLEEPING) {
+			vpn_progress(vpninfo, PRG_INFO,
+				     _("ESP session established with server\n"));
+			vpninfo->dtls_state = DTLS_CONNECTED;
+		}
+		return 0;
+	}
+	return 1;
+}
+
+#ifdef __linux__
+/* Receive up to ESP_GRO_SLOTS (possibly GRO-coalesced) datagrams and feed
+ * each segment through esp_rx_one(). Returns the number of datagrams read
+ * (0 if there was nothing), or -1 if the socket was closed on error. */
+static int esp_gro_rx(struct openconnect_info *vpninfo)
+{
+	struct mmsghdr msgs[ESP_GRO_SLOTS];
+	struct iovec iov[ESP_GRO_SLOTS];
+	union {
+		char buf[CMSG_SPACE(sizeof(uint16_t))];
+		struct cmsghdr align;
+	} cbuf[ESP_GRO_SLOTS];
+	int i, ret;
+
+	memset(msgs, 0, sizeof(msgs));
+	for (i = 0; i < ESP_GRO_SLOTS; i++) {
+		iov[i].iov_base = vpninfo->gro_buf + i * UDP_GRO_BUF_SIZE;
+		iov[i].iov_len = UDP_GRO_BUF_SIZE;
+		msgs[i].msg_hdr.msg_iov = &iov[i];
+		msgs[i].msg_hdr.msg_iovlen = 1;
+		msgs[i].msg_hdr.msg_control = cbuf[i].buf;
+		msgs[i].msg_hdr.msg_controllen = sizeof(cbuf[i].buf);
+	}
+
+	ret = recvmmsg(vpninfo->dtls_fd, msgs, ESP_GRO_SLOTS, MSG_DONTWAIT, NULL);
+	if (ret < 0) {
+		if (errno == EAGAIN || errno == EWOULDBLOCK)
+			return 0;
+		vpn_progress(vpninfo, PRG_ERR, _("ESP receive error: %s\n"), strerror(errno));
+		esp_close(vpninfo);
+		return -1;
+	}
+
+	for (i = 0; i < ret; i++) {
+		unsigned char *buf = iov[i].iov_base;
+		int len = msgs[i].msg_len, seg_size = 0, off;
+		struct cmsghdr *cm;
+
+		if (msgs[i].msg_hdr.msg_flags & MSG_TRUNC) {
+			vpn_progress(vpninfo, PRG_ERR, _("Truncated UDP datagram dropped\n"));
+			continue;
+		}
+		for (cm = CMSG_FIRSTHDR(&msgs[i].msg_hdr); cm; cm = CMSG_NXTHDR(&msgs[i].msg_hdr, cm)) {
+			if (cm->cmsg_level == SOL_UDP && cm->cmsg_type == UDP_GRO) {
+				uint16_t v;
+
+				memcpy(&v, CMSG_DATA(cm), sizeof(v));
+				seg_size = v;
+			}
+		}
+		if (seg_size <= 0 || seg_size > len)
+			seg_size = len;
+		if (seg_size < len)
+			vpn_progress(vpninfo, PRG_TRACE,
+				     _("GRO received %d bytes in segments of %d\n"), len, seg_size);
+
+		for (off = 0; off < len; off += seg_size) {
+			int slen = MIN(seg_size, len - off);
+			struct pkt *pkt = alloc_pkt(vpninfo, slen + vpninfo->pkt_trailer);
+
+			if (!pkt) {
+				vpn_progress(vpninfo, PRG_ERR, _("Allocation failed\n"));
+				break;
+			}
+			memcpy(&pkt->esp, buf + off, slen);
+			if (esp_rx_one(vpninfo, pkt, slen))
+				queue_packet(&vpninfo->incoming_queue, pkt);
+			else
+				free_pkt(vpninfo, pkt);
+		}
+	}
+	return ret;
+}
+#endif
+
+int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
+{
 	struct pkt *this;
 	int work_done = 0;
+	int had_pending;
 	int ret;
 
 	/* Some servers send us packets that are larger than negotiated
@@ -141,111 +468,64 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 	int receive_mtu = MAX(2048, vpninfo->ip_info.mtu + 256);
 
 	while (readable && vpninfo->dtls_fd >= 0) {
-		int len = receive_mtu + vpninfo->pkt_trailer;
-		int i;
-		struct pkt *pkt;
+		struct pkt *pkts[ESP_RX_BATCH];
+		int lens[ESP_RX_BATCH];
+		int bufsize = receive_mtu + vpninfo->pkt_trailer;
+		int n, i;
 
-		if (!vpninfo->dtls_pkt) {
-			vpninfo->dtls_pkt = alloc_pkt(vpninfo, len);
-			if (!vpninfo->dtls_pkt) {
-				vpn_progress(vpninfo, PRG_ERR, _("Allocation failed\n"));
+#ifdef __linux__
+		if (vpninfo->udp_gro) {
+			int rc = esp_gro_rx(vpninfo);
+
+			if (rc < 0)
+				return 0;
+			if (!rc)
 				break;
-			}
+			work_done = 1;
+			if (rc < ESP_GRO_SLOTS)
+				break;
+			continue;
 		}
-		pkt = vpninfo->dtls_pkt;
-		len = recv(vpninfo->dtls_fd, (void *)&pkt->esp, len + sizeof(pkt->esp), 0);
-		if (!len)
+#endif
+
+		for (n = 0; n < ESP_RX_BATCH; n++) {
+			pkts[n] = alloc_pkt(vpninfo, bufsize);
+			if (!pkts[n])
+				break;
+		}
+		if (!n) {
+			vpn_progress(vpninfo, PRG_ERR, _("Allocation failed\n"));
 			break;
-		if (len < 0) {
-			if (errno == EAGAIN || errno == EWOULDBLOCK)
+		}
+
+		ret = esp_recv_many(vpninfo, pkts, lens, n, bufsize + sizeof(pkts[0]->esp));
+		if (ret <= 0) {
+			int err = errno;
+
+			for (i = 0; i < n; i++)
+				free_pkt(vpninfo, pkts[i]);
+			if (ret == 0 || err == EAGAIN || err == EWOULDBLOCK)
 				break;
 			vpn_progress(vpninfo, PRG_ERR,
-				     _("ESP receive error: %s\n"),
-				     strerror(errno));
+				     _("ESP receive error: %s\n"), strerror(err));
 			/* On *real* errors, close the UDP socket and try again later. */
 			esp_close(vpninfo);
 			return 0;
 		}
 
 		work_done = 1;
+		for (i = 0; i < ret; i++) {
+			if (lens[i] > 0 && esp_rx_one(vpninfo, pkts[i], lens[i]))
+				queue_packet(&vpninfo->incoming_queue, pkts[i]);
+			else
+				free_pkt(vpninfo, pkts[i]);
+		}
+		for (; i < n; i++)
+			free_pkt(vpninfo, pkts[i]);
 
-		/* both supported algos (SHA1 and MD5) have 12-byte MAC lengths (RFC2403 and RFC2404) */
-		if (len <= sizeof(pkt->esp) + vpninfo->hmac_out_len) {
-			vpn_progress(vpninfo, PRG_INFO,
-                   _("ESP packet too short: len=%d esp=%zu hmac=%d\n"),
-                   len, sizeof(pkt->esp), vpninfo->hmac_out_len);
-			continue;
-		}
-
-		len -= sizeof(pkt->esp) + vpninfo->hmac_out_len;
-		pkt->len = len;
-
-		if (pkt->esp.spi == esp->spi) {
-			if (decrypt_esp_packet(vpninfo, esp, pkt)) {
-				vpn_progress(vpninfo, PRG_INFO,
-							_("ESP decrypt failed: spi=0x%08x\n"),
-							(unsigned)ntohl(esp->spi));
-				continue;
-			}
-  		} else if (pkt->esp.spi == old_esp->spi &&
-			   ntohl(pkt->esp.seq) + esp->seq < vpninfo->old_esp_maxseq) {
-			vpn_progress(vpninfo, PRG_TRACE,
-				     _("Received ESP packet from old SPI 0x%x, seq %u\n"),
-				     (unsigned)ntohl(old_esp->spi), (unsigned)ntohl(pkt->esp.seq));
-			if (decrypt_esp_packet(vpninfo, old_esp, pkt))
-				continue;
-		} else {
-			vpn_progress(vpninfo, PRG_DEBUG,
-				     _("Received ESP packet with invalid SPI 0x%08x\n"),
-				     (unsigned)ntohl(pkt->esp.spi));
-			continue;
-		}
-
-		/* Possible values of the Next Header field are:
-		   0x04: IP[v4]-in-IP
-		   0x29: IPv6 encapsulation */
-		if (pkt->data[len - 1] == 0x04)
-			vpn_progress(vpninfo, PRG_TRACE, _("Received ESP Legacy IP packet of %d bytes\n"),
-				     len);
-		else if (pkt->data[len - 1] == 0x29)
-			vpn_progress(vpninfo, PRG_TRACE, _("Received ESP IPv6 packet of %d bytes\n"),
-				     len);
-		else {
-			vpn_progress(vpninfo, PRG_ERR,
-				     _("Received ESP packet of %d bytes with unrecognised payload type %02x\n"),
-				     len, pkt->data[len-1]);
-			continue;
-		}
-
-		if (len <= 2 + pkt->data[len - 2]) {
-			vpn_progress(vpninfo, PRG_ERR,
-				     _("Invalid padding length %02x in ESP\n"),
-				     pkt->data[len - 2]);
-			continue;
-		}
-		pkt->len = len - 2 - pkt->data[len - 2];
-		for (i = 0 ; i < pkt->data[len - 2]; i++) {
-			if (pkt->data[pkt->len + i] != i + 1)
-				break; /* We can't just 'continue' here because it
-					* would only break out of this 'for' loop */
-		}
-		if (i != pkt->data[len - 2]) {
-			vpn_progress(vpninfo, PRG_ERR,
-				     _("Invalid padding bytes in ESP\n"));
-			continue; /* We can here, though */
-		}
-		vpninfo->dtls_times.last_rx = time(NULL);
-
-		if (gpst_esp_catch_probe(vpninfo, pkt)) {
-			if (vpninfo->dtls_state == DTLS_SLEEPING) {
-				vpn_progress(vpninfo, PRG_INFO,
-					     _("ESP session established with server\n"));
-				vpninfo->dtls_state = DTLS_CONNECTED;
-			}
-			continue;
-		}
-		queue_packet(&vpninfo->incoming_queue, pkt);
-		vpninfo->dtls_pkt = NULL;
+		/* A short batch means the socket is drained */
+		if (ret < n)
+			break;
 	}
 
 	if (vpninfo->dtls_need_reconnect) {
@@ -304,19 +584,16 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 	case KA_NONE:
 		break;
 	}
+	had_pending = vpninfo->esp_txq_n > 0;
 	while (1) {
-		int len;
-		int ip_version;
+		int n = vpninfo->esp_txq_n;
 
-		if (vpninfo->deflate_pkt) {
-			this = vpninfo->deflate_pkt;
-			len = this->len;
-			ip_version = this->data[0] >> 4;
-		} else {
+		while (n < ESP_BATCH) {
+			int len;
+
 			this = dequeue_packet(&vpninfo->outgoing_queue);
 			if (!this)
 				break;
-			ip_version = this->data[0] >> 4;
 
 			/* XX: Must precede in-place encryption of the packet, because
 			   IP header fields (version and TOS) are garbled afterward.
@@ -332,38 +609,43 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 				work_done = 1;
 				continue;
 			}
+			this->len = len;
+			vpninfo->esp_txq[n++] = this;
 		}
+		vpninfo->esp_txq_n = n;
+		if (!n)
+			break;
 
-		ret = send(vpninfo->dtls_fd, (void *)&this->esp, len, 0);
+		ret = esp_send_many(vpninfo, vpninfo->esp_txq, n);
+		work_done = 1;
 		if (ret < 0) {
 			/* Not that this is likely to happen with UDP, but... */
 			if (errno == ENOBUFS || errno == EAGAIN || errno == EWOULDBLOCK) {
-				vpninfo->deflate_pkt = this;
-				this->len = len;
 				vpn_progress(vpninfo, PRG_DEBUG,
 					     _("Requeueing failed ESP send: %s\n"),
 					     strerror(errno));
 				monitor_write_fd(vpninfo, dtls);
 				return work_done;
-			} else {
-				/* A real error in sending. Fall back to TCP? */
-				vpn_progress(vpninfo, PRG_ERR,
-					_("Failed to send ESP packet: %s\n"),
-					strerror(errno));
 			}
+			/* A real error in sending. Drop that packet and carry on. */
+			vpn_progress(vpninfo, PRG_ERR,
+				     _("Failed to send ESP packet: %s\n"),
+				     strerror(errno));
+			ret = 1;
 		} else {
 			vpninfo->dtls_times.last_tx = time(NULL);
+			vpn_progress(vpninfo, PRG_TRACE, _("Sent %d ESP packets, first of %d bytes\n"),
+				     ret, vpninfo->esp_txq[0]->len);
+		}
 
-			vpn_progress(vpninfo, PRG_TRACE, _("Sent ESP IPv%d packet of %d bytes\n"),
-				     ip_version, len);
-		}
-		if (this == vpninfo->deflate_pkt) {
-			unmonitor_write_fd(vpninfo, dtls);
-			vpninfo->deflate_pkt = NULL;
-		}
-		free_pkt(vpninfo, this);
-		work_done = 1;
+		for (int i = 0; i < ret; i++)
+			free_pkt(vpninfo, vpninfo->esp_txq[i]);
+		memmove(vpninfo->esp_txq, vpninfo->esp_txq + ret,
+			(n - ret) * sizeof(vpninfo->esp_txq[0]));
+		vpninfo->esp_txq_n = n - ret;
 	}
+	if (had_pending)
+		unmonitor_write_fd(vpninfo, dtls);
 
 	return work_done;
 }
@@ -379,10 +661,8 @@ void esp_close(struct openconnect_info *vpninfo)
 	}
 	if (vpninfo->dtls_state > DTLS_DISABLED)
 		vpninfo->dtls_state = DTLS_SLEEPING;
-	if (vpninfo->deflate_pkt) {
-		free_pkt(vpninfo, vpninfo->deflate_pkt);
-		vpninfo->deflate_pkt = NULL;
-	}
+	while (vpninfo->esp_txq_n > 0)
+		free_pkt(vpninfo, vpninfo->esp_txq[--vpninfo->esp_txq_n]);
 }
 
 void esp_shutdown(struct openconnect_info *vpninfo)

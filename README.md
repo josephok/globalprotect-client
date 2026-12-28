@@ -22,10 +22,6 @@ Optional:
 TOTP/HOTP tokens are always available. Optional features are `auto` by default
 (enabled if found); use `-Dname=enabled` or `-Dname=disabled` to force.
 
-On Linux the TUN device is opened with `IFF_VNET_HDR`, so TCP (and, on kernels
-≥ 6.2, UDP) GSO/GRO is used automatically between the client and the kernel.
-It falls back to plain packets if the kernel refuses.
-
 Install the dependencies, e.g.:
 
 ```sh
@@ -90,6 +86,25 @@ gp --version                                          # shows built-in features
 ```
 
 Traffic is carried over the TLS connection, and over ESP/UDP when the gateway supports it.
+
+## Performance notes (Linux)
+
+- **TUN offload**: the TUN device is opened with `IFF_VNET_HDR`, so TCP (and, on
+  kernels ≥ 6.2, UDP) GSO/GRO is used automatically between the client and the
+  kernel. It falls back to plain packets if the kernel refuses.
+
+In ESP (UDP) mode the client also reduces per-packet syscall and processing cost:
+
+- **`recvmmsg`/`sendmmsg`**: up to 64 ESP packets are sent, and up to 32 received,
+  per syscall. Other platforms use plain `send`/`recv`.
+- **UDP GSO** (`UDP_SEGMENT`, kernel ≥ 4.18): runs of equal-sized ESP packets are
+  handed to the kernel as one datagram and segmented there.
+- **UDP GRO** (`UDP_GRO`, kernel ≥ 5.0): the kernel may coalesce received ESP
+  datagrams, which the client splits before decrypting.
+
+UDP GSO/GRO are local to the host and invisible on the wire. Support is probed at
+connect time and falls back automatically. Run with `-vv` to see `UDP GSO:` and `GRO received` trace messages.
+Note that with `--passtos` all packets in one batch are sent with the same TOS.
 
 ## License
 

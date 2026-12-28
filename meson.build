@@ -161,3 +161,10 @@ if conf.has('HAVE_TUN_OFFLOAD')
       dependencies : deps),
     suite : 'offload')
 endif
+
+test('esp-io',
+  executable('test-esp-io',
+    ['tests/test-esp-io.c', 'src/esp-seqno.c', 'src/gnutls-esp.c'],
+    include_directories : include_directories('src', 'src/json'),
+    dependencies : deps),
+  suite : 'esp')
