@@ -318,7 +318,7 @@ int process_http_response(struct openconnect_info *vpninfo, int connect,
 			*(equals++) = 0;
 
 			print_equals = equals;
-			vpn_progress(vpninfo, PRG_DEBUG, "%s: %s=%s%s%s\n",
+			vpn_progress(vpninfo, PRG_TRACE, "%s: %s=%s%s%s\n",
 				hdrline, colon, print_equals, semicolon ? ";" : "",
 				     semicolon ? (semicolon+1) : "");
 
@@ -333,7 +333,7 @@ int process_http_response(struct openconnect_info *vpninfo, int connect,
 			if (ret)
 				goto err;
 		} else {
-			vpn_progress(vpninfo, PRG_DEBUG, "%s: %s\n", hdrline, colon);
+			vpn_progress(vpninfo, PRG_TRACE, "%s: %s\n", hdrline, colon);
 		}
 
 		if (!strcasecmp(hdrline, "Connection")) {
