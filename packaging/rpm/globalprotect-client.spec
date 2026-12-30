@@ -38,6 +38,9 @@ cp src/json/LICENSE LICENSE.json-parser
 %{_mandir}/man8/gp.8*
 
 %changelog
+* Wed Dec 30 2026 Joseph Wu <wuyonggao@gmail.com> - 0.5.0-1
+- Update to 0.5.0
+
 * Tue Dec 22 2026 Joseph Wu <wuyonggao@gmail.com> - 0.4.0-1
 - Update to 0.4.0
 
