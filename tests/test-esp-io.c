@@ -58,7 +58,9 @@ static struct openconnect_info *new_peer(int fd)
 	v->max_qlen = 10;
 	v->progress = progress;
 	v->verbose = PRG_TRACE;
+#ifdef HAVE_EPOLL
 	v->epoll_fd = -1;
+#endif
 	v->dtls_fd = fd;
 	v->dtls_state = DTLS_ESTABLISHED;
 	v->esp_enc = ENC_AES_128_CBC;
@@ -162,14 +164,16 @@ static void run(const char *name, int count, int sndbuf, int mode, int sizes)
 		esp_udp_offload_setup(b, sp[1]);
 		if (mode == UDP_GRO_ONLY)
 			a->udp_gso = 0;
+#ifdef __linux__
 		if (mode == UDP_GSO) {
 			int zero = 0;
 
 			setsockopt(sp[1], SOL_UDP, UDP_GRO, &zero, sizeof(zero));
 			b->udp_gro = 0;
 		}
+#endif
 		if ((mode != UDP_GRO_ONLY && !a->udp_gso) || (mode != UDP_GSO && !b->udp_gro)) {
-			printf("SKIP [%s]: kernel lacks UDP GSO/GRO\n", name);
+			printf("SKIP [%s]: UDP GSO/GRO not available\n", name);
 			goto out;
 		}
 	}
