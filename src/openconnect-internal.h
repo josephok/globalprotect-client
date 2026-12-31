@@ -211,7 +211,8 @@ struct http_auth_state {
 	char *challenge;
 };
 
-#define ESP_BATCH 64 /* max packets per sendmmsg() */
+#define ESP_TX_BATCH 64 /* max packets per sendmmsg() */
+#define ESP_RX_BATCH 32 /* max datagrams per recvmmsg() */
 #ifdef __linux__
 #ifndef SOL_UDP
 #define SOL_UDP			17
@@ -225,9 +226,9 @@ struct http_auth_state {
 /* Kernel limits for a single GSO datagram */
 #define UDP_GSO_MAX_SEGS	64
 #define UDP_GSO_MAX_BYTES	65000
-/* Receive buffers for GRO-coalesced datagrams */
+/* Receive buffers for GRO-coalesced datagrams. Pages are only faulted in
+ * as data is written, so unmerged datagrams cost one page per slot. */
 #define UDP_GRO_BUF_SIZE	65536
-#define ESP_GRO_SLOTS		4
 #endif
 #define TLS_OVERHEAD 5 /* TLS record header */
 struct esp {
@@ -399,10 +400,10 @@ struct openconnect_info {
 	struct pin_cache *pin_cache;
 	struct keepalive_info ssl_times;
 
-	struct pkt *esp_txq[ESP_BATCH];		/* Encrypted ESP packets not yet sent */
+	struct pkt *esp_txq[ESP_TX_BATCH];		/* Encrypted ESP packets not yet sent */
 	int esp_txq_n;
 	int udp_gro, udp_gso;			/* Enabled on the current ESP UDP socket */
-	unsigned char *gro_buf;			/* ESP_GRO_SLOTS buffers for GRO-coalesced datagrams */
+	unsigned char *gro_buf;			/* ESP_RX_BATCH buffers for GRO-coalesced datagrams */
 	struct pkt *current_ssl_pkt;		/* Partially sent SSL packet */
 	/* Packet buffers for receiving into */
 	struct pkt *cstp_pkt;

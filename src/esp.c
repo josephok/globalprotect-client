@@ -27,8 +27,6 @@
 #include <stdlib.h>
 #include <errno.h>
 
-#define ESP_RX_BATCH 32
-
 int print_esp_keys(struct openconnect_info *vpninfo, const char *name, struct esp *esp)
 {
 	int i;
@@ -146,7 +144,7 @@ void esp_udp_offload_setup(struct openconnect_info *vpninfo, int fd)
 			     _("UDP_SEGMENT (GSO) not available: %s\n"), strerror(errno));
 
 	if (!vpninfo->gro_buf)
-		vpninfo->gro_buf = malloc(ESP_GRO_SLOTS * UDP_GRO_BUF_SIZE);
+		vpninfo->gro_buf = malloc(ESP_RX_BATCH * UDP_GRO_BUF_SIZE);
 	if (!vpninfo->gro_buf)
 		vpn_progress(vpninfo, PRG_ERR, _("Failed to allocate GRO buffer; disabling GRO\n"));
 	else if (!setsockopt(fd, SOL_UDP, UDP_GRO, &one, sizeof(one)))
@@ -166,8 +164,8 @@ static int esp_recv_many(struct openconnect_info *vpninfo, struct pkt **pkts,
 			 int *lens, int n, size_t size)
 {
 #ifdef __linux__
-	struct mmsghdr msgs[ESP_BATCH];
-	struct iovec iov[ESP_BATCH];
+	struct mmsghdr msgs[ESP_RX_BATCH];
+	struct iovec iov[ESP_RX_BATCH];
 	int i, ret;
 
 	memset(msgs, 0, sizeof(msgs[0]) * n);
@@ -198,13 +196,13 @@ static int esp_recv_many(struct openconnect_info *vpninfo, struct pkt **pkts,
  * or -2 if GSO turned out not to work and was disabled. */
 static int esp_send_gso(struct openconnect_info *vpninfo, struct pkt **pkts, int n)
 {
-	struct mmsghdr msgs[ESP_BATCH];
-	struct iovec iov[ESP_BATCH];
+	struct mmsghdr msgs[ESP_TX_BATCH];
+	struct iovec iov[ESP_TX_BATCH];
 	union {
 		char buf[CMSG_SPACE(sizeof(uint16_t))];
 		struct cmsghdr align;
-	} cbuf[ESP_BATCH];
-	int gcnt[ESP_BATCH];
+	} cbuf[ESP_TX_BATCH];
+	int gcnt[ESP_TX_BATCH];
 	int i, ng = 0, ret, sent = 0;
 
 	memset(msgs, 0, sizeof(msgs[0]) * n);
@@ -271,8 +269,8 @@ static int esp_send_many(struct openconnect_info *vpninfo, struct pkt **pkts, in
 		if (ret != -2)
 			return ret;
 	}
-	struct mmsghdr msgs[ESP_BATCH];
-	struct iovec iov[ESP_BATCH];
+	struct mmsghdr msgs[ESP_TX_BATCH];
+	struct iovec iov[ESP_TX_BATCH];
 	int i;
 
 	memset(msgs, 0, sizeof(msgs[0]) * n);
@@ -381,21 +379,21 @@ static int esp_rx_one(struct openconnect_info *vpninfo, struct pkt *pkt, int len
 }
 
 #ifdef __linux__
-/* Receive up to ESP_GRO_SLOTS (possibly GRO-coalesced) datagrams and feed
+/* Receive up to ESP_RX_BATCH (possibly GRO-coalesced) datagrams and feed
  * each segment through esp_rx_one(). Returns the number of datagrams read
  * (0 if there was nothing), or -1 if the socket was closed on error. */
 static int esp_gro_rx(struct openconnect_info *vpninfo)
 {
-	struct mmsghdr msgs[ESP_GRO_SLOTS];
-	struct iovec iov[ESP_GRO_SLOTS];
+	struct mmsghdr msgs[ESP_RX_BATCH];
+	struct iovec iov[ESP_RX_BATCH];
 	union {
 		char buf[CMSG_SPACE(sizeof(uint16_t))];
 		struct cmsghdr align;
-	} cbuf[ESP_GRO_SLOTS];
+	} cbuf[ESP_RX_BATCH];
 	int i, ret;
 
 	memset(msgs, 0, sizeof(msgs));
-	for (i = 0; i < ESP_GRO_SLOTS; i++) {
+	for (i = 0; i < ESP_RX_BATCH; i++) {
 		iov[i].iov_base = vpninfo->gro_buf + i * UDP_GRO_BUF_SIZE;
 		iov[i].iov_len = UDP_GRO_BUF_SIZE;
 		msgs[i].msg_hdr.msg_iov = &iov[i];
@@ -404,7 +402,7 @@ static int esp_gro_rx(struct openconnect_info *vpninfo)
 		msgs[i].msg_hdr.msg_controllen = sizeof(cbuf[i].buf);
 	}
 
-	ret = recvmmsg(vpninfo->dtls_fd, msgs, ESP_GRO_SLOTS, MSG_DONTWAIT, NULL);
+	ret = recvmmsg(vpninfo->dtls_fd, msgs, ESP_RX_BATCH, MSG_DONTWAIT, NULL);
 	if (ret < 0) {
 		if (errno == EAGAIN || errno == EWOULDBLOCK)
 			return 0;
@@ -482,7 +480,7 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 			if (!rc)
 				break;
 			work_done = 1;
-			if (rc < ESP_GRO_SLOTS)
+			if (rc < ESP_RX_BATCH)
 				break;
 			continue;
 		}
@@ -588,7 +586,7 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 	while (1) {
 		int n = vpninfo->esp_txq_n;
 
-		while (n < ESP_BATCH) {
+		while (n < ESP_TX_BATCH) {
 			int len;
 
 			this = dequeue_packet(&vpninfo->outgoing_queue);

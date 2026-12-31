@@ -392,7 +392,7 @@ int process_http_response(struct openconnect_info *vpninfo, int connect,
 	}
 
 	/* Now the body, if there is one */
-	vpn_progress(vpninfo, PRG_DEBUG, _("HTTP body %s (%d)\n"),
+	vpn_progress(vpninfo, PRG_TRACE, _("HTTP body %s (%d)\n"),
 		     bodylen == BODY_HTTP10 ? "http 1.0" :
 		     bodylen == BODY_CHUNKED ? "chunked" : "length: ",
 		     bodylen);
