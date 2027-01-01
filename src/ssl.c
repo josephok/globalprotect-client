@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <unistd.h>
 #include <sys/types.h>
@@ -132,52 +132,6 @@ static int cancellable_connect(struct openconnect_info *vpninfo, int sockfd,
 		/* It should *always* fail! */
 	}
 	return err;
-}
-
-
-static inline int accept_pending(void)
-{
-	return errno == EAGAIN || errno == EWOULDBLOCK;
-}
-
-int cancellable_accept(struct openconnect_info *vpninfo, int sockfd)
-{
-	fd_set wr_set, rd_set, ex_set;
-	int accept_fd, maxfd = sockfd;
-	char *errstr;
-
-	do {
-		accept_fd = accept(sockfd, NULL, NULL);
-		if (accept_fd >= 0)
-			return accept_fd;
-
-		if (!accept_pending())
-			break;
-
-		FD_ZERO(&wr_set);
-		FD_ZERO(&rd_set);
-		FD_ZERO(&ex_set);
-		FD_SET(sockfd, &rd_set);
-
-		cmd_fd_set(vpninfo, &rd_set, &maxfd);
-		while (select(maxfd + 1, &rd_set, &wr_set, &ex_set, NULL) < 0) {
-			if (errno != EINTR) {
-				vpn_perror(vpninfo, _("Failed select() for socket accept"));
-				return -EIO;
-			}
-		}
-
-		if (is_cancel_pending(vpninfo, &rd_set)) {
-			vpn_progress(vpninfo, PRG_ERR, _("Socket accept cancelled\n"));
-			return -EINTR;
-		}
-	} while (!FD_ISSET(sockfd, &ex_set) && !vpninfo->got_pause_cmd);
-
-	errstr = strerror(errno);
-	vpn_progress(vpninfo, PRG_ERR,
-		     _("Failed to accept local connection: %s\n"),
-		     errstr);
-	return -1;
 }
 
 /* checks whether the provided string is an IP or a hostname.
@@ -462,21 +416,6 @@ int connect_https_socket(struct openconnect_info *vpninfo)
 	   further auth, and we failed to reconnect, we have to clean up here. */
 	clear_auth_states(vpninfo, vpninfo->proxy_auth, 1);
 	return ssl_sock;
-}
-
-int  __attribute__ ((format (printf, 2, 3)))
-    openconnect_SSL_printf(struct openconnect_info *vpninfo, const char *fmt, ...)
-{
-	char buf[1024];
-	va_list args;
-
-	buf[1023] = 0;
-
-	va_start(args, fmt);
-	vsnprintf(buf, 1023, fmt, args);
-	va_end(args);
-	return vpninfo->ssl_write(vpninfo, buf, strlen(buf));
-
 }
 
 int __attribute__ ((format(printf, 4, 5)))

@@ -19,7 +19,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #ifdef HAVE_GETLINE
 /* Various BSD systems require this for getline() to be visible */

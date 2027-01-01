@@ -18,7 +18,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <ctype.h>
 #include <errno.h>

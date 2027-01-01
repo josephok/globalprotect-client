@@ -18,7 +18,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include "gnutls.h"
 
@@ -248,31 +248,6 @@ int openconnect_set_reported_os(struct openconnect_info *vpninfo,
 	return -EINVAL;
 }
 
-int openconnect_set_version_string(struct openconnect_info *vpninfo,
-				   const char *version_string)
-{
-	STRDUP(vpninfo->version_string, version_string);
-
-	return 0;
-}
-
-const char *add_option_dup(struct oc_vpn_option **list,
-			   const char *opt,
-			   const char *val, int val_len)
-{
-	const char *ret;
-	char *new_val;
-
-	if (val_len >= 0)
-		new_val = strndup(val, val_len);
-	else
-		new_val = strdup(val);
-
-	ret = add_option_steal(list, opt, &new_val);
-	free(new_val);
-	return ret;
-}
-
 const char *add_option_steal(struct oc_vpn_option **list,
 			     const char *opt, char **val)
 {
@@ -291,17 +266,6 @@ const char *add_option_steal(struct oc_vpn_option **list,
 	*list = new;
 
 	return new->value;
-}
-
-const char *add_option_ipaddr(struct oc_vpn_option **list,
-			      const char *opt, int af, void *addr)
-{
-	char buf[40];
-
-	if (!inet_ntop(af, addr, buf, sizeof(buf)))
-		return NULL;
-
-	return add_option_dup(list, opt, buf, -1);
 }
 
 
@@ -543,11 +507,6 @@ const char *openconnect_get_hostname(struct openconnect_info *vpninfo)
 	return vpninfo->unique_hostname?:vpninfo->hostname;
 }
 
-const char *openconnect_get_dnsname(struct openconnect_info *vpninfo)
-{
-	return vpninfo->hostname;
-}
-
 int openconnect_set_hostname(struct openconnect_info *vpninfo,
 			     const char *hostname)
 {
@@ -561,29 +520,6 @@ int openconnect_set_hostname(struct openconnect_info *vpninfo,
 	free(vpninfo->ip_info.gateway_addr);
 	vpninfo->ip_info.gateway_addr = NULL;
 
-	return 0;
-}
-
-char *openconnect_get_urlpath(struct openconnect_info *vpninfo)
-{
-	return vpninfo->urlpath;
-}
-
-int openconnect_set_useragent(struct openconnect_info *vpninfo,
-			      const char *useragent)
-{
-	UTF8CHECK(useragent);
-
-	STRDUP(vpninfo->useragent, useragent);
-	return 0;
-}
-
-int openconnect_set_urlpath(struct openconnect_info *vpninfo,
-			    const char *urlpath)
-{
-	UTF8CHECK(urlpath);
-
-	STRDUP(vpninfo->urlpath, urlpath);
 	return 0;
 }
 
@@ -653,11 +589,6 @@ void openconnect_set_system_trust(struct openconnect_info *vpninfo, unsigned val
 	vpninfo->no_system_trust = !val;
 }
 
-const char *openconnect_get_ifname(struct openconnect_info *vpninfo)
-{
-	return vpninfo->ifname;
-}
-
 void openconnect_set_reqmtu(struct openconnect_info *vpninfo, int reqmtu)
 {
 	vpninfo->reqmtu = reqmtu;
@@ -677,16 +608,6 @@ void openconnect_set_trojan_interval(struct openconnect_info *vpninfo, int secon
 	vpninfo->trojan_interval = seconds;
 }
 
-int openconnect_get_idle_timeout(struct openconnect_info *vpninfo)
-{
-	return vpninfo->idle_timeout;
-}
-
-time_t openconnect_get_auth_expiration(struct openconnect_info *vpninfo)
-{
-	return vpninfo->auth_expiration;
-}
-
 int openconnect_get_ip_info(struct openconnect_info *vpninfo,
 			    const struct oc_ip_info **info,
 			    const struct oc_vpn_option **cstp_options,
@@ -699,76 +620,6 @@ int openconnect_get_ip_info(struct openconnect_info *vpninfo,
 	if (dtls_options)
 		*dtls_options = vpninfo->dtls_options;
 	return 0;
-}
-
-int openconnect_setup_csd(struct openconnect_info *vpninfo, uid_t uid,
-			  int silent, const char *wrapper)
-{
-	vpninfo->uid_csd = uid;
-	vpninfo->uid_csd_given = silent ? 2 : 1;
-	STRDUP(vpninfo->csd_wrapper, wrapper);
-
-	return 0;
-}
-
-int openconnect_set_client_cert(struct openconnect_info *vpninfo,
-				const char *cert, const char *sslkey)
-{
-	UTF8CHECK(cert);
-	UTF8CHECK(sslkey);
-
-	/* Avoid freeing it twice if it's the same */
-	if (vpninfo->certinfo[0].key == vpninfo->certinfo[0].cert)
-		vpninfo->certinfo[0].key = NULL;
-
-	STRDUP(vpninfo->certinfo[0].cert, cert);
-
-	if (sslkey) {
-		STRDUP(vpninfo->certinfo[0].key, sslkey);
-	} else {
-		vpninfo->certinfo[0].key = vpninfo->certinfo[0].cert;
-	}
-
-	return 0;
-}
-
-int openconnect_get_port(struct openconnect_info *vpninfo)
-{
-	return vpninfo->port;
-}
-
-const char *openconnect_get_cookie(struct openconnect_info *vpninfo)
-{
-	return vpninfo->cookie;
-}
-
-void openconnect_clear_cookie(struct openconnect_info *vpninfo)
-{
-	if (vpninfo->cookie)
-		memset(vpninfo->cookie, 0, strlen(vpninfo->cookie));
-}
-
-int openconnect_set_cookie(struct openconnect_info *vpninfo,
-			    const char *cookie)
-{
-	UTF8CHECK(cookie);
-
-	STRDUP(vpninfo->cookie, cookie);
-	return 0;
-}
-
-void openconnect_reset_ssl(struct openconnect_info *vpninfo)
-{
-	vpninfo->got_cancel_cmd = 0;
-	openconnect_close_https(vpninfo, 0);
-
-	free(vpninfo->peer_addr);
-	vpninfo->peer_addr = NULL;
-	vpninfo->dtls_tos_optname = 0;
-	free(vpninfo->ip_info.gateway_addr);
-	vpninfo->ip_info.gateway_addr = NULL;
-
-	openconnect_clear_cookies(vpninfo);
 }
 
 int openconnect_parse_url(struct openconnect_info *vpninfo, const char *url)
@@ -800,19 +651,6 @@ int openconnect_parse_url(struct openconnect_info *vpninfo, const char *url)
 	return ret;
 }
 
-void openconnect_set_cert_expiry_warning(struct openconnect_info *vpninfo,
-					 int seconds)
-{
-	vpninfo->cert_expire_warning = seconds;
-}
-
-int openconnect_set_key_password(struct openconnect_info *vpninfo, const char *pass)
-{
-	STRDUP(vpninfo->certinfo[0].password, pass);
-
-	return 0;
-}
-
 void openconnect_set_pfs(struct openconnect_info *vpninfo, unsigned val)
 {
 	vpninfo->pfs = val;
@@ -825,11 +663,6 @@ int openconnect_set_allow_insecure_crypto(struct openconnect_info *vpninfo, unsi
 		return ret;
 	vpninfo->allow_insecure_crypto = val;
 	return 0;
-}
-
-void openconnect_set_cancel_fd(struct openconnect_info *vpninfo, int fd)
-{
-	vpninfo->cmd_fd = fd;
 }
 
 # define CMD_PIPE_ERR -EIO
@@ -850,11 +683,6 @@ OPENCONNECT_CMD_SOCKET openconnect_setup_cmd_pipe(struct openconnect_info *vpnin
 	vpninfo->cmd_fd_write = pipefd[1];
 	vpninfo->need_poll_cmd_fd = 1;
 	return vpninfo->cmd_fd_write;
-}
-
-const char *openconnect_get_version(void)
-{
-	return openconnect_version_str;
 }
 
 int openconnect_has_pkcs11_support(void)
@@ -955,39 +783,6 @@ int openconnect_set_token_mode(struct openconnect_info *vpninfo,
 	}
 }
 
-/*
- * Enable libstoken token generation if use_stoken == 1.
- *
- * If token_str is not NULL, try to parse the string.  Otherwise, try to read
- * the token data from ~/.stokenrc
- *
- * DEPRECATED: use openconnect_set_stoken_mode() instead.
- *
- * Return value:
- *  = -EILSEQ, if token_str is not valid UTF-8
- *  = -EOPNOTSUPP, if libstoken is not available
- *  = -EINVAL, if the token string is invalid (token_str was provided)
- *  = -ENOENT, if ~/.stokenrc is missing (token_str was NULL)
- *  = -EIO, for other libstoken failures
- *  = 0, on success
- */
-int openconnect_set_stoken_mode(struct openconnect_info *vpninfo,
-				int use_stoken, const char *token_str)
-{
-	oc_token_mode_t token_mode = OC_TOKEN_MODE_NONE;
-
-	if (use_stoken)
-		token_mode = OC_TOKEN_MODE_STOKEN;
-
-	return openconnect_set_token_mode(vpninfo, token_mode, token_str);
-}
-
-void openconnect_set_protect_socket_handler(struct openconnect_info *vpninfo,
-					    openconnect_protect_socket_vfn protect_socket)
-{
-	vpninfo->protect_socket = protect_socket;
-}
-
 void openconnect_override_getaddrinfo(struct openconnect_info *vpninfo, openconnect_getaddrinfo_vfn gai_fn)
 {
 	vpninfo->getaddrinfo_override = gai_fn;
@@ -997,12 +792,6 @@ void openconnect_set_setup_tun_handler(struct openconnect_info *vpninfo,
 				       openconnect_setup_tun_vfn setup_tun)
 {
 	vpninfo->setup_tun = setup_tun;
-}
-
-void openconnect_set_reconnected_handler(struct openconnect_info *vpninfo,
-				         openconnect_reconnected_vfn reconnected)
-{
-	vpninfo->reconnected = reconnected;
 }
 
 void openconnect_set_stats_handler(struct openconnect_info *vpninfo,
@@ -1246,29 +1035,6 @@ int process_auth_form(struct openconnect_info *vpninfo, struct oc_auth_form *for
 	}
 
 	return ret;
-}
-
-void openconnect_set_webview_callback(struct openconnect_info *vpninfo,
-				      openconnect_open_webview_vfn webview_fn)
-{
-	vpninfo->open_webview = webview_fn;
-	vpninfo->try_http_auth = 0;
-}
-
-void openconnect_set_external_browser_callback(struct openconnect_info *vpninfo,
-					       openconnect_open_webview_vfn browser_fn)
-{
-	vpninfo->open_ext_browser = browser_fn;
-	vpninfo->try_http_auth = 0;
-}
-
-int openconnect_webview_load_changed(struct openconnect_info *vpninfo,
-				      const struct oc_webview_result *result)
-{
-	if (!vpninfo || !result)
-		return -EINVAL;
-
-	return gpst_sso_detect_done(vpninfo, result);
 }
 
 char *openconnect_bin2hex(const char *prefix, const uint8_t *data, unsigned len)

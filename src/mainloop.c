@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <unistd.h>
 /* for setgroups() */
@@ -30,20 +30,6 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-
-int queue_new_packet(struct openconnect_info *vpninfo,
-		     struct pkt_q *q, void *buf, int len)
-{
-	struct pkt *new = alloc_pkt(vpninfo, len);
-	if (!new)
-		return -ENOMEM;
-
-	new->len = len;
-	new->next = NULL;
-	memcpy(new->data, buf, len);
-	queue_packet(q, new);
-	return 0;
-}
 
 /* This is here because it's generic and hence can't live in either of the
    tun*.c files for specific platforms */

@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #if defined(__linux__)
 /* For TCP_INFO */

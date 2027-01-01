@@ -18,7 +18,7 @@
 #ifndef __OPENCONNECT_GNUTLS_H__
 #define __OPENCONNECT_GNUTLS_H__
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <gnutls/gnutls.h>
 #include <gnutls/pkcs12.h>

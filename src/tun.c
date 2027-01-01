@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <unistd.h>
 #include <sys/types.h>

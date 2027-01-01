@@ -20,7 +20,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <errno.h>
 #include <stdint.h>

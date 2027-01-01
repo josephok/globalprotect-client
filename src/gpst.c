@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include "json.h"
 
@@ -1362,34 +1362,6 @@ int gpst_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 
 	/* Work is not done if we just got rid of packets off the queue */
 	return work_done;
-}
-
-int gpst_sso_detect_done(struct openconnect_info *vpninfo,
-			 const struct oc_webview_result *result)
-{
-	int i;
-
-	for (i=0; result->headers != NULL && result->headers[i] != NULL; i+=2) {
-		const char *hname = result->headers[i], *hval = result->headers[i+1];
-		if (!strcasecmp(hname, "saml-username")) {
-			free(vpninfo->sso_username);
-			vpninfo->sso_username = strdup(hval);
-		} else if (!strcasecmp(hname, "prelogin-cookie") ||
-			   !strcasecmp(hname, "portal-userauthcookie")) {
-			free(vpninfo->sso_token_cookie);
-			free(vpninfo->sso_cookie_value);
-			vpninfo->sso_token_cookie = strdup(hname);
-			vpninfo->sso_cookie_value = strdup(hval);
-		}
-	}
-
-	if (vpninfo->sso_username && vpninfo->sso_token_cookie && vpninfo->sso_cookie_value) {
-		/* Not actually used at the moment, so don't fail if not set by the caller */
-		if (result->uri)
-			vpninfo->sso_login_final = strdup(result->uri);
-		return 0;
-	} else
-		return -EAGAIN;
 }
 
 static inline uint32_t csum_partial(void *_buf, int nwords)

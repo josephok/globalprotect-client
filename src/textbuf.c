@@ -18,7 +18,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include <unistd.h>
 #include <string.h>
@@ -148,46 +148,6 @@ void buf_append_urlencoded(struct oc_text_buf *buf, const char *str)
 	}
 }
 
-void buf_append_xmlescaped(struct oc_text_buf *buf, const char *str)
-{
-	while (str && *str) {
-		unsigned char c = *str;
-		if (c=='<' || c=='>' || c=='&' || c=='"' || c=='\'')
-			buf_append(buf, "&#x%02x;", c);
-		else
-			buf_append_bytes(buf, str, 1);
-
-		str++;
-	}
-}
-
-void buf_append_be16(struct oc_text_buf *buf, uint16_t val)
-{
-	unsigned char b[2];
-
-	store_be16(b, val);
-
-	buf_append_bytes(buf, b, 2);
-}
-
-void buf_append_be32(struct oc_text_buf *buf, uint32_t val)
-{
-	unsigned char b[4];
-
-	store_be32(b, val);
-
-	buf_append_bytes(buf, b, 4);
-}
-
-void buf_append_le16(struct oc_text_buf *buf, uint16_t val)
-{
-	unsigned char b[2];
-
-	store_le16(b, val);
-
-	buf_append_bytes(buf, b, 2);
-}
-
 void buf_append_hex(struct oc_text_buf *buf, const void *str, unsigned len)
 {
 	const unsigned char *data = str;
@@ -195,50 +155,6 @@ void buf_append_hex(struct oc_text_buf *buf, const void *str, unsigned len)
 
 	for (i = 0; i < len; i++)
 		buf_append(buf, "%02x", (unsigned)data[i]);
-}
-
-void buf_append_from_utf16le(struct oc_text_buf *buf, const void *_utf16)
-{
-	const unsigned char *utf16 = _utf16;
-	unsigned char utf8[4];
-	int c;
-
-	if (!utf16)
-		return;
-
-	while (utf16[0] || utf16[1]) {
-		if ((utf16[1] & 0xfc) == 0xd8 && (utf16[3] & 0xfc) == 0xdc) {
-			c = ((load_le16(utf16) & 0x3ff) << 10)|
-				(load_le16(utf16 + 2) & 0x3ff);
-			c += 0x10000;
-			utf16 += 4;
-		} else {
-			c = load_le16(utf16);
-			utf16 += 2;
-		}
-
-		if (c < 0x80) {
-			utf8[0] = c;
-			buf_append_bytes(buf, utf8, 1);
-		} else if (c < 0x800) {
-			utf8[0] = 0xc0 | (c >> 6);
-			utf8[1] = 0x80 | (c & 0x3f);
-			buf_append_bytes(buf, utf8, 2);
-		} else if (c < 0x10000) {
-			utf8[0] = 0xe0 | (c >> 12);
-			utf8[1] = 0x80 | ((c >> 6) & 0x3f);
-			utf8[2] = 0x80 | (c & 0x3f);
-			buf_append_bytes(buf, utf8, 3);
-		} else {
-			utf8[0] = 0xf0 | (c >> 18);
-			utf8[1] = 0x80 | ((c >> 12) & 0x3f);
-			utf8[2] = 0x80 | ((c >> 6) & 0x3f);
-			utf8[3] = 0x80 | (c & 0x3f);
-			buf_append_bytes(buf, utf8, 4);
-		}
-	}
-	utf8[0] = 0;
-	buf_append_bytes(buf, utf8, 1);
 }
 
 int get_utf8char(const char **p)

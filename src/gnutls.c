@@ -17,7 +17,7 @@
 
 #include <config.h>
 
-#include "openconnect-internal.h"
+#include "gp.h"
 
 #include "gnutls.h"
 
@@ -135,11 +135,6 @@ static int openconnect_gnutls_write(struct openconnect_info *vpninfo, char *buf,
 	return _openconnect_gnutls_write(vpninfo->https_sess, vpninfo->ssl_fd, vpninfo, buf, len);
 }
 
-int openconnect_dtls_write(struct openconnect_info *vpninfo, void *buf, size_t len)
-{
-	return _openconnect_gnutls_write(vpninfo->dtls_ssl, vpninfo->dtls_fd, vpninfo, buf, len);
-}
-
 static int _openconnect_gnutls_read(gnutls_session_t ses, int fd, struct openconnect_info *vpninfo, char *buf, size_t len, unsigned ms)
 {
 	int done, ret;
@@ -219,11 +214,6 @@ static int openconnect_gnutls_read(struct openconnect_info *vpninfo, char *buf, 
 {
 	return _openconnect_gnutls_read(vpninfo->https_sess, vpninfo->ssl_fd, vpninfo, buf, len,
 				       vpninfo->io_timeout * 1000);
-}
-
-int openconnect_dtls_read(struct openconnect_info *vpninfo, void *buf, size_t len, unsigned ms)
-{
-	return _openconnect_gnutls_read(vpninfo->dtls_ssl, vpninfo->dtls_fd, vpninfo, buf, len, ms);
 }
 
 static int openconnect_gnutls_gets(struct openconnect_info *vpninfo, char *buf, size_t len)
@@ -1943,38 +1933,6 @@ void openconnect_free_cert_info(struct openconnect_info *vpninfo,
 	gnutls_free(buf);
 }
 
-int openconnect_get_peer_cert_chain(struct openconnect_info *vpninfo,
-				    struct oc_cert **chainp)
-{
-	struct oc_cert *chain, *p;
-	const gnutls_datum_t *cert_list = vpninfo->cert_list_handle;
-	int i, cert_list_size = vpninfo->cert_list_size;
-
-	if (!cert_list)
-		return -EINVAL;
-
-	if (cert_list_size <= 0)
-		return -EIO;
-
-	p = chain = calloc(cert_list_size, sizeof(struct oc_cert));
-	if (!chain)
-		return -ENOMEM;
-
-	for (i = 0; i < cert_list_size; i++, p++) {
-		p->der_data = (unsigned char *)cert_list[i].data;
-		p->der_len = cert_list[i].size;
-	}
-
-	*chainp = chain;
-	return cert_list_size;
-}
-
-void openconnect_free_peer_cert_chain(struct openconnect_info *vpninfo,
-				      struct oc_cert *chain)
-{
-	free(chain);
-}
-
 /* Wrapper for gnutls_x509_crt_check_hostname, which additionally
  * handles IP addresses:
  *
@@ -2441,17 +2399,6 @@ int openconnect_sha1(unsigned char *result, void *data, int datalen)
 	size_t shalen = SHA1_SIZE;
 
 	if (gnutls_fingerprint(GNUTLS_DIG_SHA1, &d, result, &shalen))
-		return -1;
-
-	return 0;
-}
-
-int openconnect_sha256(unsigned char *result, void *data, int datalen)
-{
-	const gnutls_datum_t d = { data, datalen };
-	size_t shalen = SHA256_SIZE;
-
-	if (gnutls_fingerprint(GNUTLS_DIG_SHA256, &d, result, &shalen))
 		return -1;
 
 	return 0;
