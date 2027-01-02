@@ -486,7 +486,12 @@ int esp_mainloop(struct openconnect_info *vpninfo, int *timeout, int readable)
 		}
 #endif
 
-		for (n = 0; n < ESP_RX_BATCH; n++) {
+#ifdef __linux__
+		const int batch = ESP_RX_BATCH;
+#else
+		const int batch = 1; /* esp_recv_many() uses plain recv() */
+#endif
+		for (n = 0; n < batch; n++) {
 			pkts[n] = alloc_pkt(vpninfo, bufsize);
 			if (!pkts[n])
 				break;
